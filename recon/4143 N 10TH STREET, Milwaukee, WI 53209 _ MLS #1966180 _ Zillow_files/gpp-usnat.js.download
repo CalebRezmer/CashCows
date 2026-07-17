@@ -1,0 +1,274 @@
+// Conditional logging based on testMode
+function conditionalLog() {
+  if (window.DG_BANNER_API && window.DG_BANNER_API.config && window.DG_BANNER_API.config().testMode) {
+    console.log.apply(console, arguments);
+  }
+}
+
+window.__gpp_addFrame = function (n) {
+  if (!window.frames[n]) {
+    if (document.body) {
+      var i = document.createElement("iframe");
+      i.style.cssText = "display:none";
+      i.name = n;
+      document.body.appendChild(i);
+    } else {
+      window.setTimeout(window.__gpp_addFrame, 10, n);
+    }
+  }
+};
+
+var cmpStatus = "loading"; // possible values: stub, loading, loaded, error
+var signalStatus = "not ready"; // possible values: not ready, ready
+
+// possible values: hidden, visible, disabled
+var cmpDisplayStatus = function () {
+  var container = document.querySelector('.dg-consent-banner');
+  if (!container) { return "hidden"; }
+
+  return document.querySelector('.dg-consent-banner').classList.contains('visible') ? "visible" : "hidden";
+};
+
+var notOptedOutGPPString = "DBABzw~1YNN~BVVqAAAAAAJQ.QA"; // not opted out
+var optedOutNoGPCString = "DBABzw~1YYN~BVVVAAAAAAFQ.QA"; // opted out & no GPC
+var optedOutGPCString = "DBABzw~1YYN~BVVVAAAAAAFQ.YA"; // opted out & GPC
+var gppString = notOptedOutGPPString; // default value
+var GPC = false; // default value
+
+var notOptedOutGPPSections = {
+  "uspv1": {
+    "Version": 1,
+    "Notice": "Y",
+    "OptOutSale": "N",
+    "LspaCovered": "N"
+  },
+  "usnat": {
+    "Version": 1,
+    "SharingNotice": 1,
+    "SaleOptOutNotice": 1,
+    "SharingOptOutNotice": 1,
+    "TargetedAdvertisingOptOutNotice": 1,
+    "SensitiveDataProcessingOptOutNotice": 1,
+    "SensitiveDataLimitUseNotice": 1,
+    "SaleOptOut": 2,
+    "SharingOptOut": 2,
+    "TargetedAdvertisingOptOut": 2,
+    "SensitiveDataProcessing": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "KnownChildSensitiveDataConsents": [0, 0, 0],
+    "PersonalDataConsents": 2,
+    "MspaCoveredTransaction": 1,
+    "MspaOptOutOptionMode": 1,
+    "MspaServiceProviderMode": 0,
+    "GpcSegmentType": 1,
+    "Gpc": false
+  }
+};
+
+var optedOutGPPSections = {
+  "uspv1": {
+    "Version": 1,
+    "Notice": "Y",
+    "OptOutSale": "Y",
+    "LspaCovered": "N"
+  },
+  "usnat": {
+    "Version": 1,
+    "SharingNotice": 1,
+    "SaleOptOutNotice": 1,
+    "SharingOptOutNotice": 1,
+    "TargetedAdvertisingOptOutNotice": 1,
+    "SensitiveDataProcessingOptOutNotice": 1,
+    "SensitiveDataLimitUseNotice": 1,
+    "SaleOptOut": 1,
+    "SharingOptOut": 1,
+    "TargetedAdvertisingOptOut": 1,
+    "SensitiveDataProcessing": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "KnownChildSensitiveDataConsents": [0, 0, 0],
+    "PersonalDataConsents": 1,
+    "MspaCoveredTransaction": 1,
+    "MspaOptOutOptionMode": 1,
+    "MspaServiceProviderMode": 0,
+    "GpcSegmentType": 1,
+    "Gpc": true
+  }
+};
+
+var gppSections = notOptedOutGPPSections;
+
+function gpp_receive_prefs(preferences) {
+  cmpStatus = "loaded";
+  signalStatus = "ready";
+  if (navigator.globalPrivacyControl) {
+    conditionalLog("setting gppString to opted out with GPC");
+    gppString = optedOutGPCString;
+    gppSections = JSON.parse(JSON.stringify(optedOutGPPSections));
+    gppSections['usnat']['Gpc'] = true;
+    return;
+  }
+  if (window.DG_BANNER_API &&
+    typeof window.DG_BANNER_API.categoryEnabled === 'function' &&
+    window.DG_BANNER_API.categoryEnabled('marketing') === false) {
+    conditionalLog("setting gppString to opted out no GPC");
+    gppString = optedOutNoGPCString;
+    gppSections = JSON.parse(JSON.stringify(optedOutGPPSections));
+    gppSections['usnat']['Gpc'] = false;
+    return;
+  }
+  conditionalLog("setting gppString to not opted out no GPC");
+  gppString = notOptedOutGPPString;
+  gppSections = JSON.parse(JSON.stringify(notOptedOutGPPSections));
+}
+
+window.dgEvent = window.dgEvent || [];
+window.dgEvent.push({
+  event: "preference_callback",
+  params: gpp_receive_prefs
+});
+window.dgEvent.push({
+  event: "initial_preference_callback",
+  params: gpp_receive_prefs
+});
+
+
+
+window.__gpp_stub = function () {
+  var b = arguments;
+  __gpp.queue = __gpp.queue || [];
+  __gpp.events = __gpp.events || [];
+
+  if (!b.length || (b.length == 1 && b[0] == "queue")) {
+    return __gpp.queue;
+  }
+
+  if (b.length == 1 && b[0] == "events") {
+    return __gpp.events;
+  }
+
+  var supportedAPIs = [
+    "6:uspv1",
+    "7:usnat",
+  ]; // list of supported APIs
+
+
+  var pingData = function () {
+    return {
+      gppVersion: "1.1", // must be “Version.Subversion”, current: “1.1”
+      cmpStatus: cmpStatus, // possible values: stub, loading, loaded, error
+      cmpDisplayStatus: cmpDisplayStatus(), // possible values: hidden, visible, disabled
+      signalStatus: signalStatus, // possible values: not ready, ready
+      supportedAPIs: supportedAPIs, // list of supported APIs
+      cmpId: 0, // IAB assigned CMP ID, may be 0 during stub/loading
+      sectionList: ['usnat', 'uspv1'],
+      applicableSections: ['usnat'],
+      gppString: gppString,
+      parsedSections: gppSections,
+    };
+  };
+
+  var cmd = b[0];
+  var clb = b.length > 1 ? b[1] : null;
+  var par = b.length > 2 ? b[2] : null;
+  if (cmd === "ping") {
+    clb(
+      pingData(),
+      true
+    );
+  } else if (cmd === "addEventListener") {
+    if (!("lastId" in __gpp)) {
+      __gpp.lastId = 0;
+    }
+    __gpp.lastId++;
+    var lnr = __gpp.lastId;
+    __gpp.events.push({
+      id: lnr,
+      callback: clb,
+      parameter: par,
+    });
+    clb(
+      {
+        eventName: "listenerRegistered",
+        listenerId: lnr, // Registered ID of the listener
+        data: true, // positive signal
+        pingData: pingData(),
+      },
+      true
+    );
+  } else if (cmd === "removeEventListener") {
+    var success = false;
+    for (var i = 0; i < __gpp.events.length; i++) {
+      if (__gpp.events[i].id == par) {
+        __gpp.events.splice(i, 1);
+        success = true;
+        break;
+      }
+    }
+    clb(
+      {
+        eventName: "listenerRemoved",
+        listenerId: par, // Registered ID of the listener
+        data: success, // status info
+        pingData: pingData(),
+      },
+      true
+    );
+  } else if (cmd === "hasSection") {
+    clb(par == 'usnat' || par == 'uspv1', true);
+  } else if (cmd === "getSection") {
+    var value = (typeof gppSections !== "undefined" && gppSections !== null) ? gppSections[par] : null;
+    var successFlag = typeof value !== "undefined" && value !== null;
+    if (typeof clb === "function") {
+      clb(successFlag ? value : null, successFlag);
+    }
+  } else if (cmd === "getField") {
+    // getField expects parameter in format "section.field" (e.g., "usnat.SaleOptOut")
+    var fieldValue = null;
+    var fieldSuccess = false;
+    if (par && typeof par === "string" && par.indexOf(".") !== -1) {
+      var parts = par.split(".");
+      var sectionName = parts[0];
+      var fieldName = parts.slice(1).join(".");
+      if (gppSections && gppSections[sectionName] && fieldName in gppSections[sectionName]) {
+        fieldValue = gppSections[sectionName][fieldName];
+        fieldSuccess = true;
+      }
+    }
+    if (typeof clb === "function") {
+      clb(fieldValue, fieldSuccess);
+    }
+  }
+  //queue all other commands
+  else {
+    __gpp.queue.push([].slice.apply(b));
+  }
+};
+window.__gpp_msghandler = function (event) {
+  var msgIsString = typeof event.data === "string";
+  try {
+    var json = msgIsString ? JSON.parse(event.data) : event.data;
+  } catch (e) {
+    var json = null;
+  }
+  if (typeof json === "object" && json !== null && "__gppCall" in json) {
+    var i = json.__gppCall;
+    window.__gpp(
+      i.command,
+      function (retValue, success) {
+        var returnMsg = {
+          __gppReturn: {
+            returnValue: retValue,
+            success: success,
+            callId: i.callId,
+          },
+        };
+        event.source.postMessage(msgIsString ? JSON.stringify(returnMsg) : returnMsg, "*");
+      },
+      "parameter" in i ? i.parameter : null,
+      "version" in i ? i.version : "1.1"
+    );
+  }
+};
+if (!("__gpp" in window) || typeof window.__gpp !== "function") {
+  window.__gpp = window.__gpp_stub;
+  window.addEventListener("message", window.__gpp_msghandler, false);
+  window.__gpp_addFrame("__gppLocator");
+}

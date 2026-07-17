@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "CashCows — Section 8 Deal Finder for Zillow",
+  "version": "0.1.0",
+  "description": "See Section 8 cash flow on every Zillow listing. Payment standards, honest expenses, cow verdicts. Estimates only — verify before you offer.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.zillow.com/*"],
+      "js": [
+        "src/data.js",
+        "src/engine.js",
+        "src/adapter.js",
+        "src/panel.js",
+        "src/badges.js",
+        "src/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
