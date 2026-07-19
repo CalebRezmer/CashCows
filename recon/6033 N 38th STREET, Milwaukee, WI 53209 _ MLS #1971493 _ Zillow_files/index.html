@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<!-- saved from url=(0071)https://s0.2mdn.net/sadbundle/16096943159401570175/index.html?ev=01_262 -->
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no"><!-- Google Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com/">
+  <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin="">
+  <link href="./css2" rel="stylesheet"><!-- BANNER SIZE -->
+  <meta name="ad.size" content="width=300,height=250">
+  <script src="./star-rating.js.download"></script><style type="text/css" data-href="lib\style.css">.star-rating {
+  width: 0;
+  position: relative;
+  display: inline-block;
+  background-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDguOSIgaGVpZ2h0PSIxMDMuNiIgdmlld0JveD0iMCAwIDEwOC45IDEwMy42Ij48ZGVmcz48c3R5bGU+LmNscy0xe2ZpbGw6I2UzZTZlNjt9PC9zdHlsZT48L2RlZnM+PHRpdGxlPnN0YXJfMDwvdGl0bGU+PGcgaWQ9IkxheWVyXzIiIGRhdGEtbmFtZT0iTGF5ZXIgMiI+PGcgaWQ9IkxheWVyXzEtMiIgZGF0YS1uYW1lPSJMYXllciAxIj48cG9seWdvbiBjbGFzcz0iY2xzLTEiIHBvaW50cz0iMTA4LjkgMzkuNiA3MS4zIDM0LjEgNTQuNCAwIDM3LjYgMzQuMSAwIDM5LjYgMjcuMiA2Ni4xIDIwLjggMTAzLjYgNTQuNCA4NS45IDg4LjEgMTAzLjYgODEuNyA2Ni4xIDEwOC45IDM5LjYiLz48L2c+PC9nPjwvc3ZnPg0K);
+  background-position: 0 0;
+  background-repeat: repeat-x;
+  cursor: pointer;
+}
+.star-rating .star-value {
+  position: absolute;
+  height: 100%;
+  width: 100%;
+  background: url('data:image/svg+xml;base64,PHN2Zw0KCXhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgd2lkdGg9IjEwOC45IiBoZWlnaHQ9IjEwMy42IiB2aWV3Qm94PSIwIDAgMTA4LjkgMTAzLjYiPg0KCTxkZWZzPg0KCQk8c3R5bGU+LmNscy0xe2ZpbGw6I2YxYzk0Nzt9PC9zdHlsZT4NCgk8L2RlZnM+DQoJPHRpdGxlPnN0YXIxPC90aXRsZT4NCgk8ZyBpZD0iTGF5ZXJfMiIgZGF0YS1uYW1lPSJMYXllciAyIj4NCgkJPGcgaWQ9IkxheWVyXzEtMiIgZGF0YS1uYW1lPSJMYXllciAxIj4NCgkJCTxwb2x5Z29uIGNsYXNzPSJjbHMtMSIgcG9pbnRzPSI1NC40IDAgNzEuMyAzNC4xIDEwOC45IDM5LjYgODEuNyA2Ni4xIDg4LjEgMTAzLjYgNTQuNCA4NS45IDIwLjggMTAzLjYgMjcuMiA2Ni4xIDAgMzkuNiAzNy42IDM0LjEgNTQuNCAwIi8+DQoJCTwvZz4NCgk8L2c+DQo8L3N2Zz4NCg==');
+  background-repeat: repeat-x;
+}
+.star-rating.disabled {
+  cursor: default;
+}
+.star-rating.is-busy {
+  cursor: wait;
+}
+.star-rating .star-value.rtl {
+  -moz-transform: scaleX(-1);
+  -o-transform: scaleX(-1);
+  -webkit-transform: scaleX(-1);
+  transform: scaleX(-1);
+  filter: FlipH;
+  -ms-filter: "FlipH";
+  right: 0;
+  left: auto;
+}
+</style><!-- MAIN STYLES -->
+  <link rel="stylesheet" type="text/css" media="all" href="./styles.css">
+ <script type="text/javascript">
+    
+  (function() {
+    var MAX_URL_PARAM_LENGTH = 34;
+    var CLICK_X_URL_KEY = 'nx';
+    var CLICK_Y_URL_KEY = 'ny';
+    var CREATIVE_DIMENSIONS_KEY = 'dim';
+    var AD_URL_PARAM = '&adurl=';
+
+    var relegateNavigation = '';
+    var urlParamMap = {};
+
+    var isNewtonTokenSet = false;
+    var isTurtleXAdClick = false;
+    var reportingIds = {};
+
+    urlParamMap[CLICK_X_URL_KEY] = null;
+    urlParamMap[CLICK_Y_URL_KEY] = null;
+    urlParamMap[CREATIVE_DIMENSIONS_KEY] = null;
+
+    var handleClickTagMessage = function(e) {
+      try {
+        var eventData = JSON.parse(e.data);
+      } catch (err) {
+        return;
+      }
+      if (eventData.isInitClickTag) {
+        if (eventData.clickTags) {
+          for (var i = 0; i < eventData.clickTags.length; i++) {
+            var clkTag = eventData.clickTags[i];
+            window[clkTag.name] = clkTag.url;
+
+            if (clkTag.eTldPlusOne) {
+              eTldPlusOnes[clkTag.url] = clkTag.eTldPlusOne;
+            }
+            if (clkTag.reportingId) {
+              reportingIds[clkTag.url] = clkTag.reportingId;
+            }
+          }
+        } else if (eventData.clickTag) {
+          window.clickTag = eventData.clickTag;
+        }
+        relegateNavigation = eventData.relegateNavigation;
+      }
+      if (isNewtonEnabled(eventData) && !isNewtonTokenSet) {
+        var newtonOt2Token = eventData.newtonOt2Token;
+        enableAttributionReportingApi(newtonOt2Token);
+      }
+      if (eventData.isTurtleXAdClick) {
+        isTurtleXAdClick = true;
+      }
+    };
+
+    var isNewtonEnabled = function(eventData) {
+      return 'newtonOt2Token' in eventData;
+    }
+
+    var enableAttributionReportingApi = function(originTrialToken) {
+      if (/Chrome/.test(window.navigator.userAgent)) {
+        var meta = document.createElement('meta');
+        meta.httpEquiv = 'origin-trial';
+        meta.content = String(originTrialToken);
+        document.getElementsByTagName('head')[0].appendChild(meta);
+        isNewtonTokenSet = true;
+      }
+    };
+
+    var storeClickCoordinates = function(e) {
+      urlParamMap[CLICK_X_URL_KEY] = Math.round(e.clientX);
+      urlParamMap[CLICK_Y_URL_KEY] = Math.round(e.clientY);
+    };
+
+    var getCreativeDimensions = function() {
+      return window.innerWidth + 'x' + window.innerHeight;
+    }
+
+    var getExitClickParams = function(e) {
+      urlParamMap[CREATIVE_DIMENSIONS_KEY] = getCreativeDimensions();
+
+      var exitParams = '';
+      for (var key in urlParamMap) {
+        exitParams += '&' + key + '=';
+        if (urlParamMap[key] !== null) {
+          exitParams += urlParamMap[key];
+        }
+      }
+      return exitParams;
+    }
+
+    var appendExitClickParams = function(url) {
+      var adUrlIndex = url.toLowerCase().indexOf(AD_URL_PARAM);
+      var paramsToBeAdded = getExitClickParams();
+      if (adUrlIndex > -1 && paramsToBeAdded.length <= MAX_URL_PARAM_LENGTH) {
+        url = url.substr(0, adUrlIndex) + paramsToBeAdded +
+          url.substr(adUrlIndex);
+      };
+      return url;
+    };
+
+    if (open.call) {
+      window.open = function(open) {
+        return function(url, name, features) {
+          if (isTurtleXAdClick && !!reportingIds[url]) {
+            var message = {
+              'reportingId': reportingIds[url],
+              'clickX': urlParamMap[CLICK_X_URL_KEY],
+              'clickY': urlParamMap[CLICK_Y_URL_KEY],
+              'creativeDims': getCreativeDimensions()
+              };
+            parent.postMessage(JSON.stringify(message), '*');
+          }
+          url = appendExitClickParams(url);
+          if (relegateNavigation === 'parent') {
+            var message = {'clickTag': url, 'isPostClickTag': true};
+            parent.postMessage(JSON.stringify(message), '*');
+          } else {
+            var args = [url, name];
+            var windowFeatures = '';
+
+            if (features) {
+              windowFeatures = windowFeatures.concat(features);
+            }
+            if (isNewtonTokenSet &&
+                !!document.featurePolicy?.allowedFeatures().includes(
+                  'attribution-reporting')) {
+              if (features) {
+                if (!features.includes('attributionsrc')) {
+                  windowFeatures = windowFeatures.concat(features, ', attributionsrc');
+                }
+              } else {
+                windowFeatures = windowFeatures.concat('attributionsrc');
+              }
+            }
+
+            if (windowFeatures) {
+              args.push(windowFeatures);
+            }
+            open.apply(window,args);
+          }
+        };
+      }(window.open);
+    }
+
+    if (window.addEventListener) {
+      window.addEventListener(
+          'message', handleClickTagMessage, false);
+      window.addEventListener('mousedown', storeClickCoordinates, true);
+    } else {
+      window.attachEvent('onmessage', handleClickTagMessage);
+    }
+  })();
+    
+  </script></head>
+ <body data-engagement-metrics="true">
+  <script>window.lemonpiConfig = {"version":2,"advertiserId":755,"creativeId":35111,"creativeRevisionId":131311,"campaignId":11296,"adsetId":42404,"environment":"prod","adserver":{"code":"google-cm","extraQuery":null}};</script>
+  <script>var clickTag1 = "";
+var clickTag2 = "";</script>
+  <div id="content">
+   <div id="creative_container">
+    <!-- Overlay layer -->
+    <div class="overlay">
+     <img class="close_overlay">
+     <p class="overlay_text"></p>
+    </div><!-- Navigation -->
+    <div class="nav_container"></div><!-- Click Layer -->
+    <div class="click_layer"></div><!-- CTA -->
+    <div class="cta_container">
+     <button class="legal_rollover"></button>
+     <button class="cta_text"></button>
+    </div><!-- Intro Frame ------------------------------------------------------------- -->
+    <div id="slide_0" class="intro_frame slide">
+     <img src="https://s0.2mdn.net/sadbundle/16096943159401570175/index.html?ev=01_262" class="intro_logo fade_element">
+     <div class="intro_text_container fade_element">
+      <p class="intro_top_head" data-font_autoscale=""></p>
+      <p class="intro_head" data-font_autoscale=""></p>
+      <p class="intro_subhead" data-font_autoscale=""></p>
+     </div>
+     <div class="intro_product_image product_image"></div>
+     <div class="intro_vf_container fade_element">
+      <img src="https://s0.2mdn.net/sadbundle/16096943159401570175/index.html?ev=01_262" class="intro_vf_logo">
+      <p class="intro_vf_description"></p>
+     </div>
+    </div><!-- ------------------------------------------------------------------------- --> <!-- Product Frames ---------------------------------------------------------- -->
+    <div class="product_frames">
+     <div id="product_template" class="product slide">
+      <!-- Lifestyle image --> <img src="https://s0.2mdn.net/sadbundle/16096943159401570175/index.html?ev=01_262" class="lifestyle_image"> <!-- Third party reviews -->
+      <div class="third_party_container fade_element">
+       <div class="third_party_logo"></div>
+       <p class="third_party_review_text" data-font_autoscale=""></p>
+       <p class="third_party_name" data-font_autoscale=""></p>
+      </div><!-- Customer reviews -->
+      <div class="rating_container fade_element">
+       <div class="stars_container"></div>
+       <p class="rating_text" data-font_autoscale=""></p>
+      </div>
+      <p class="product_top_head fade_element" data-font_autoscale=""></p>
+      <p class="product_head fade_element" data-font_autoscale=""></p>
+      <div class="product_image"></div><!-- Price container -->
+      <div class="product_price_name_container fade_element">
+       <p class="strikethrough_price"></p>
+       <p class="price_container"><span class="product_price"></span> <span class="savings_percent"></span></p>
+       <p class="product_name" data-font_autoscale=""></p>
+      </div>
+     </div>
+    </div><!-- ------------------------------------------------------------------------- --> <!-- Outro Frame ------------------------------------------------------------ -->
+    <div class="outro_frame slide">
+     <img src="https://s0.2mdn.net/sadbundle/16096943159401570175/index.html?ev=01_262" class="outro_logo fade_element">
+     <div class="outro_text_container fade_element">
+      <p class="outro_top_head" data-font_autoscale=""></p>
+      <p class="outro_head" data-font_autoscale=""></p>
+      <p class="outro_subhead" data-font_autoscale=""></p>
+     </div>
+     <div class="outro_product_image product_image"></div>
+     <div class="outro_vf_container fade_element">
+      <img src="https://s0.2mdn.net/sadbundle/16096943159401570175/index.html?ev=01_262" class="outro_vf_logo">
+      <p class="outro_vf_description"></p>
+     </div>
+    </div><!-- ------------------------------------------------------------------------- -->
+   </div>
+   <div id="rectangle"></div>
+  </div><!-- LemonPI API call -->
+  <script src="./lemonpi.js.download"></script><script src="./request-cookies"></script><!-- Dependencies -->
+  <script src="./jquery.min.js.download"></script>
+  <script src="./gsap.min.js.download"></script><!-- Creative's script -->
+  <script src="./main.js.download"></script>
+ 
+</body></html>

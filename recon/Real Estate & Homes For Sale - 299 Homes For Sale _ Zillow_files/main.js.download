@@ -1,0 +1,845 @@
+///////////////////////////////////
+/// MAKE SURE CONTENT IS LOADED ///
+///////////////////////////////////
+
+function onLemonpiReady(cb) {
+    if(cb){
+        var deferred = $.Deferred();
+        var loadLemonpiTimerId = setInterval(function(){
+            if(window.lemonpi){
+                clearInterval(loadLemonpiTimerId);
+                deferred.resolve();
+            }
+        }, 0);
+        $.when(deferred).done(cb);
+    }
+}
+
+////////////////
+/// SETTINGS ///
+////////////////
+
+const WIDTH = 300;
+const HEIGHT = 250;
+const AUTOPLAY_DELAY = 4;
+const BRIGHTNESS_THRESHOLD = 130;
+
+var products_amount = 0;
+var click_out_placeholder = 'intro_frame_url';
+var enable_autoplay = true;
+var current_slide = 0;
+var total_slides = 0;
+var enable_nav = true;
+var lifestyle_image_on = false;
+
+var swipe_direction = 1; // 1 = forward | 0 = bakward
+var touchstartX = 0;
+var touchstartY = 0;
+var touchendX = 0;
+var touchendY = 0;
+
+/////////////////
+/// FUNCTIONS ///
+/////////////////
+
+function setContent(content){
+    const PRODUCTS = getProducts(content.products.value);
+
+    getProducts(content.products.value);
+
+    total_slides = PRODUCTS.length + 1;
+
+    /* -- SET STAR IMAGES ------------------------------------------------------ */
+    $('html').css("--rating_empty_star", `url(${content.rating_empty_star.value})`);
+    $('html').css("--rating_solid_star", `url(${content.rating_solid_star.value})`);
+    /* ------------------------------------------------------------------------- */
+
+    /* -- SET COLORS ----------------------------------------------------------- */
+    $('html').css("--background_color", content.background_color.value);
+    $('html').css("--dell_element_color", content.dell_element_color.value);
+    $('html').css("--intro_outro_body_text_color", content.intro_outro_body_text_color.value);
+    $('html').css("--product_body_text_color", content.product_body_text_color.value);
+    $('html').css("--intro_outro_cta_text_color", content.intro_outro_cta_text_color.value);
+    $('html').css("--product_cta_text_color", content.product_cta_text_color.value);
+    $('html').css("--intro_outro_cta_background_color", content.intro_outro_cta_background_color.value);
+    $('html').css("--product_cta_background_color", content.product_cta_background_color.value);
+    $('html').css("--intro_outro_cta_hover_color", content.intro_outro_cta_hover_color.value);
+    $('html').css("--product_cta_hover_color", content.product_cta_hover_color.value);
+    $('html').css("--strikethrough_price_color", content.strikethrough_price_color.value);
+    /* ------------------------------------------------------------------------- */
+
+    /* -- SET OVERLAY ---------------------------------------------------------- */
+    $('.close_overlay').attr('src', content.close_overlay_img.value);
+    $('.overlay_text').html(content.overlay_text.value);
+    /* ------------------------------------------------------------------------- */
+
+    /* -- SET CTA -------------------------------------------------------------- */
+    $('.legal_rollover').html(content.legal_rollover.value);
+    $('.cta_text').html(content.cta_text.value);
+    /* ------------------------------------------------------------------------- */
+
+    /* -- SET VENDOR FUNDING --------------------------------------------------- */
+    $('#creative_container').addClass(content.vendor_funding.value.toLowerCase());
+    /* ------------------------------------------------------------------------- */
+
+    /* -- SET INTRO AND OUTRO FRAMES ------------------------------------------- */
+    const HIGH_SCORE_PRODUCT = getHighScoreProduct(PRODUCTS);
+
+    if(content.vendor_funding.value){
+        $('.intro_vf_logo').attr('src', content.custom_intro_vf_logo.value);
+        $('.outro_vf_logo').attr('src', content.custom_outro_vf_logo.value);
+        $('.intro_vf_description').html(content.custom_intro_vf_description.value);
+        $('.outro_vf_description').html(content.custom_outro_vf_description.value);
+    } else {
+        $('.intro_vf_logo, .outro_vf_logo').attr('src', HIGH_SCORE_PRODUCT.vf_logo.value);
+        $('.intro_vf_description, .outro_vf_description').html(HIGH_SCORE_PRODUCT.vf_description.value.replace(/ (\d)/g, '&nbsp;$1'));
+
+        if(isDark(content.background_color.value)){
+            $('.intro_vf_logo, .outro_vf_logo').addClass('vf_logo_shine');
+        }
+    }
+
+    $('.intro_logo').attr('src', content.intro_logo_horizontal.value);
+    $('.outro_logo').attr('src', content.outro_logo_horizontal.value);
+    
+    $('.intro_top_head').html(`<span>${content.intro_top_head.value}</span>`);
+    $('.outro_top_head').html(`<span>${content.outro_top_head.value}</span>`);
+    
+    $('.intro_head').html(`<span>${content.intro_head.value}</span>`);
+    $('.outro_head').html(`<span>${content.outro_head.value}</span>`);
+
+    if(content.intro_sub_head.value){
+        $('.intro_subhead').html(`<span>${content.intro_sub_head.value}</span>`);
+    } else {
+        $('.intro_subhead').remove();
+    }
+    
+    if(content.outro_sub_head.value){
+        $('.outro_subhead').html(`<span>${content.outro_sub_head.value}</span>`);
+    } else {
+        $('.outro_subhead').remove();
+    }
+
+    $('.intro_product_image').css('background-image', `url(${PRODUCTS[0].product_image.value})`);
+    $('.outro_product_image').css('background-image', `url(${PRODUCTS[PRODUCTS.length-1].product_image.value})`);
+
+    $('.outro_frame').attr('id', `slide_${total_slides}`);
+    /* ------------------------------------------------------------------------- */
+
+    /* -- SET NAVIGATION ------------------------------------------------------- */
+    $('.nav_container').html('');
+    
+    for(var i=0; (i <= (total_slides)) ;i++){
+        $('.nav_container').append(`<div id="nav_${i}" class="nav_item ${(i==0)?('nav_item_active'):('')}"></div>`);
+    }
+    /* ------------------------------------------------------------------------- */
+
+    /* -- CREATE PRODUCT FRAMES ------------------------------------------------ */
+    PRODUCTS.forEach(function(product, index){
+        var slide = $('#product_template').clone();
+        slide.attr('id', `slide_${index + 1}`);
+
+        /* -- Set optional lifestyle image -- */
+        const HAS_LIFESTYLE_IMAGE = (content[`lifestyle_Image_${WIDTH}x${HEIGHT}`].value != "");
+
+        if(HAS_LIFESTYLE_IMAGE && (index == 1)){
+            lifestyle_image_on = true;
+            slide.find('.lifestyle_image').attr("src", content[`lifestyle_Image_${WIDTH}x${HEIGHT}`].value);
+        } else {
+            slide.find('.lifestyle_image').remove();
+        }
+        
+       /* -- Set optional third party reviews -- */
+       const ENABLE_3P_REVIEWS = (content.enable_3P_reviews.value.toLowerCase() == "true");
+       var HAS_3P_DATA = false;
+       var has_random_review = false;
+
+       if (product.third_party_data.value != "" && product.third_party_data.value != '[]') {
+           HAS_3P_DATA = true;
+       }
+
+       if(ENABLE_3P_REVIEWS && HAS_3P_DATA){
+           const REVIEWS_ARRAY = JSON.parse(product.third_party_data.value);
+           const CHARACTER_LIMIT_3P = content.character_limit_3P.value;
+           const RANDOM_REVIEW = getRandom3PReview(REVIEWS_ARRAY, CHARACTER_LIMIT_3P);
+
+           if(RANDOM_REVIEW){
+                has_random_review = true;
+
+                /* default logo witout trimming */
+                slide.find('.third_party_logo').css('background-image', `url(${RANDOM_REVIEW.imageUrl})`);
+
+                /* -- triming logo ------------------------------- */
+                var canvas = document.createElement('canvas');
+                var third_party_logo = new Image;
+
+                canvas.setAttribute('width', 500);
+                canvas.setAttribute('height', 500);
+
+                third_party_logo.crossOrigin = "Anonymous";
+                third_party_logo.src = RANDOM_REVIEW.imageUrl;
+                third_party_logo.style.display = "none";
+                slide.find('.third_party_logo').append(third_party_logo);
+
+                third_party_logo.addEventListener("load", function () {
+                    canvas.getContext("2d").drawImage(third_party_logo, 0, 0);
+
+                    var trimmed_canvas = trimCanvas(canvas);
+                    slide.find('.third_party_logo').css('background-image', `url(${trimmed_canvas.toDataURL()})`);
+
+                    $(third_party_logo).remove();
+                });
+                /* ----------------------------------------------- */
+
+                if(isDark(content.dell_element_color.value)){
+                    $('.third_party_logo').addClass('third_party_shine');
+                }
+
+                slide.find('.third_party_review_text').html(`<span>${RANDOM_REVIEW.description}</span>`);
+
+                try{
+                    content.enable_3P_name.value.toLowerCase() == "true" ? slide.find('.third_party_name').html(`<span>${RANDOM_REVIEW.title}</span>`) : slide.find('.third_party_name').css('display', 'none');
+                } catch(error){
+                    console.warn(error);
+                }
+
+                slide.find('.product_top_head').remove();
+                slide.find('.product_head').remove();
+           } else {
+               slide.find('.third_party_container').remove();
+           }
+           
+       } else {
+           slide.find('.third_party_container').remove();
+       }
+
+       /* -- Set optional customer rating -- */
+       const ENABLE_CUSTOMER_RATING = (content.enable_customer_rating.value.toLowerCase() == "true");
+       const CUSTOMER_RATING_THRESHOLD = parseFloat(content.avg_customer_rating_threshold.value);
+       const HAS_CUSTOMER_RATING = (product.customer_rating.value != "");
+
+       if((ENABLE_CUSTOMER_RATING && HAS_CUSTOMER_RATING) && !(ENABLE_3P_REVIEWS && has_random_review)){
+           if(CUSTOMER_RATING_THRESHOLD && (CUSTOMER_RATING_THRESHOLD <= product.customer_rating.value)){
+               setRating(product.customer_rating.value, slide.find('.stars_container'));
+               slide.find('.rating_text').html(`<span>${product.rating_text.value}</span>`);
+
+               slide.find('.product_top_head').remove();
+               slide.find('.product_head').remove();
+           } else {
+               slide.find('.rating_container').remove();
+           }
+       } else {
+           slide.find('.rating_container').remove();
+       }
+
+        /* -- Set optional price elements -- */
+        const SAVINGS_PERCENT_NUMBER = parseInt(product.savings_percent.value.replace(/\D/g, ''));
+        const SAVINGS_THRESHOLD = parseInt(content.savings_amount_threshold.value);
+        const ENABLE_STRIKETHROUGH = (content.enable_strikethrough_pricing.value.toLowerCase() == "true");
+        const ENABLE_PERCENT_OFF = (content.enable_percentOff_pricing.value.toLowerCase() == "true");
+
+        if(SAVINGS_THRESHOLD <= SAVINGS_PERCENT_NUMBER){
+            if(ENABLE_STRIKETHROUGH){
+                slide.find('.strikethrough_price').html(product.strikethrough_price.value);
+            } else {
+                slide.find('.strikethrough_price').remove();
+            }
+
+            if(ENABLE_PERCENT_OFF){
+                slide.find('.savings_percent').html(product.savings_percent.value);
+            } else {
+                slide.find('.savings_percent').remove();
+            }
+        } else {
+            slide.find('.strikethrough_price').remove();
+            slide.find('.savings_percent').remove();
+        }
+        
+        slide.find('.product_price').html(product.product_price.value);
+
+        /* -- Set static product elements -- */
+        if(product.product_top_head.value){
+            slide.find('.product_top_head').html(`<span>${product.product_top_head.value}</span>`);
+        } else {
+            slide.find('.product_top_head').remove();
+        }
+        slide.find('.product_head').html(`<span>${product.product_head.value}</span>`);
+        slide.find('.product_name').html(`<span>${product.product_name.value}</span>`);
+        slide.find('.product_image').css('background-image',`url(${product.product_image.value})`);
+
+        $('.product_frames').append(slide);
+    });
+
+    $('#product_template').remove();
+    /* ------------------------------------------------------------------------- */
+}
+
+function getRandom3PReview(reviews_array, character_limit){
+    do {
+        var index = Math.floor((Math.random() * reviews_array.length));
+
+        if((reviews_array[index].description.length < character_limit) && (reviews_array[index].title.length < character_limit)){
+            return reviews_array[index];
+        } else {
+            reviews_array.splice(index, 1);
+        }
+
+    } while(reviews_array.length > 0);
+
+    return false;
+}
+
+function trimCanvas(canvas){
+    const context = canvas.getContext('2d');
+
+    const topLeft = {
+        x: canvas.width,
+        y: canvas.height,
+        update(x,y){
+            this.x = Math.min(this.x,x);
+            this.y = Math.min(this.y,y);
+        }
+    };
+
+    const bottomRight = {
+        x: 0,
+        y: 0,
+        update(x,y){
+            this.x = Math.max(this.x,x);
+            this.y = Math.max(this.y,y);
+        }
+    };
+
+    const imageData = context.getImageData(0,0,canvas.width,canvas.height);
+
+    for(let x = 0; x < canvas.width; x++){
+        for(let y = 0; y < canvas.height; y++){
+            const alpha = imageData.data[((y * (canvas.width * 4)) + (x * 4)) + 3];
+            if(alpha !== 0){
+                topLeft.update(x,y);
+                bottomRight.update(x,y);
+            }
+        }
+    }
+
+    const width = bottomRight.x - topLeft.x;
+    const height = bottomRight.y - topLeft.y;
+
+    const croppedCanvas = context.getImageData(topLeft.x,topLeft.y,width,height);
+    canvas.width = width;
+    canvas.height = height;
+    context.putImageData(croppedCanvas,0,0);
+
+    return canvas;
+}
+
+function setAutoplay(){
+    const AUTOPLAY_INTERVAL = setInterval(function(){
+        if(enable_autoplay){
+            if(current_slide < total_slides){
+                nextSlide(current_slide, current_slide + 1);
+            } else {
+                clearInterval(AUTOPLAY_INTERVAL);
+            }
+        } else {
+            clearInterval(AUTOPLAY_INTERVAL);
+        }
+    }, AUTOPLAY_DELAY * 1000);
+}
+
+function setEvents() {
+    /* -- Open/Close overlay --------------------------------------------------- */
+    $('.legal_rollover').click(function(){
+        enable_autoplay = false;
+        $('.overlay').css('visibility', 'visible');
+    });
+
+    $('.close_overlay').click(function(){
+        $('.overlay').css('visibility', 'hidden');
+    });
+    /* ------------------------------------------------------------------------- */
+
+    /* -- Navigation ----------------------------------------------------------- */
+    $('.nav_item').mouseover(function(e){
+        if(enable_nav){
+            enable_autoplay = false;
+            let next_slide = parseInt($(e.currentTarget).attr('id').split('_')[1]);
+            
+            if(next_slide != current_slide){
+                nextSlide(current_slide, next_slide);
+            }
+        }
+    });
+    /* ------------------------------------------------------------------------- */
+
+    /* -- if window loss focus autoplay stops ---------------------------------- */
+    document.addEventListener("visibilitychange", function(){
+        enable_autoplay = false;
+    });
+    /* ------------------------------------------------------------------------- */
+
+    /* -- Swipe ---------------------------------------------------------------- */
+    $('.click_layer, .cta_text').on('touchstart mousedown', function(event) {
+        event.preventDefault(); // prevent default behavior
+        enable_autoplay = false;
+
+        if(event.changedTouches){
+            touchstartX = event.changedTouches[0].clientX;
+            touchstartY = event.changedTouches[0].clientY;
+        } else {
+            touchstartX = event.originalEvent.offsetX;
+            touchstartY = event.originalEvent.offsetY;
+        }
+    });
+    
+    $('.click_layer, .cta_text').on('touchend mouseup', function(event) {
+        event.preventDefault(); // prevent default behavior
+        
+        if(event.changedTouches){
+            touchendX = event.changedTouches[0].clientX;
+            touchendY = event.changedTouches[0].clientY;
+        } else {
+            touchendX = event.originalEvent.offsetX;
+            touchendY = event.originalEvent.offsetY;
+        }
+
+        calculateSwipe(touchstartX, touchstartY , touchendX, touchendY);
+    });
+}
+
+// rectangle idle animation
+const rectangle_idle = gsap.timeline({ repeat: -1, paused: true })
+    .to('#rectangle', { duration: 1.3, scale: 1.06, ease: "power0.inOut" })
+    .to('#rectangle', { duration: 1.3, scale: 1, ease: "power0.inOut" });
+
+function stopRectangleIdle() {
+    rectangle_idle.pause(0);
+}
+
+function startRectangleIdle() {
+    rectangle_idle.restart();
+}
+
+function nextSlide(current, next){
+    if (!enable_nav) return;
+
+    function setElementState() {
+        if ((next > 0) && (next < total_slides)) {
+            $('.nav_container').addClass('product_nav_item');
+            $('.legal_rollover').addClass('product_legal_rollover');
+            $('.cta_container').addClass('product_cta');
+        } else {
+            $('.nav_container').removeClass('product_nav_item');
+            $('.legal_rollover').removeClass('product_legal_rollover');
+            $('.cta_container').removeClass('product_cta');
+        }
+    }
+
+    enable_nav = false;
+
+    // update nav
+    $('.nav_item').removeClass('nav_item_active');
+    $(`#nav_${next}`).addClass('nav_item_active');
+
+    let delayIN = 0.3;
+
+    if((current == total_slides) || (current == 0)){
+        delayIN = 0.9;
+    } if(lifestyle_image_on && (current == 2)){
+        delayIN = 1;
+    }
+
+    // OUT animations
+    if (!((current == 0) && (next == 0))) {
+        if(!lifestyle_image_on || (lifestyle_image_on && ((current != 2) && (next != 2)))){
+            if ((current == 0) || (current == total_slides)) {
+                gsap.to(`#slide_${current} .product_image`, {
+                    duration: 0.3, scale: 0,
+                    onComplete: function () {
+                        gsap.set('.cta_container', { zIndex: 2 });
+                        stopRectangleIdle();
+
+                        gsap.to('#rectangle', {
+                            duration: 0.3, width: 300, height: 250, bottom: 0, right: 0,
+                            onComplete: function () {
+                                gsap.set(['.product_image', '.fade_element', '.cta_container'], { autoAlpha: 0 });
+                                gsap.set('.product_image', { width: 230, height: 230, top: 6, right: 35, scale: 1 });
+                                setElementState();
+                            }
+                        });
+                    }
+                });
+            } else {
+                gsap.to(['.product_image', '.fade_element', '.cta_container', '.star'], {
+                    duration: 0.2, autoAlpha: 0,
+                    onComplete: function () {
+                        gsap.set('.product_image', { width: 230, height: 230, top: 6, right: 35, scale: 1 });
+                        setElementState();
+                    }
+                });
+            }
+        } else {
+            if(current == 2){
+                gsap.to(['.product_image', '.fade_element', '.cta_container', '.star'], {
+                    duration: 0.2, autoAlpha: 0,
+                    onComplete: function(){
+                        gsap.set('.product_image', { width: 230, height: 230, top: 6, right: 35, scale: 1 });
+                        setElementState();
+                        
+                        gsap.to('.lifestyle_image', {
+                            duration: 0.8, right: 301,
+                            onComplete: function(){
+                                gsap.set('.lifestyle_image', {right: -301});
+                            }
+                        });
+                    }
+                });
+            }
+        }
+
+        current_slide = next;
+    }
+
+    if(!lifestyle_image_on || (lifestyle_image_on && (next != 2))){
+        // IN animations
+        $('.legal_rollover').removeClass('legal_rollover_shadow');
+
+        gsap.to(`#slide_${next} .product_image`, {
+            duration: 0.3, delay: delayIN, autoAlpha: 1,
+            onComplete: function () {
+                gsap.to(`#slide_${next} .product_image`, {
+                    duration: 0.3, delay: 0.3, top: 25, right: 1, width: 160, height: 160,
+                    onStart: function () {
+                        if (next == 0) {
+                            gsap.to('#rectangle', { duration: 0.3, width: 180, height: 45, bottom: 71, right: 11 });
+                        }
+
+                        if (next == total_slides) {
+                            gsap.to('#rectangle', {
+                                duration: 0.3, width: 180, height: 45, bottom: 71, right: 11,
+                                onComplete: startRectangleIdle
+                            });
+                        } else {
+                            stopRectangleIdle();
+                        }
+                    },
+                    onComplete: function () {
+                        gsap.set('.cta_container', { zIndex: 80 });
+                        gsap.to([`#slide_${next} .fade_element`, '.cta_container', '#rectangle'], {
+                            duration: 0.3, delay: 0.2, autoAlpha: 1,
+                            onComplete: () => enable_nav = true
+                        });
+
+                        gsap.to(`#slide_${next} .star`, {
+                            duration: 0.5, delay: delayIN, stagger: 0.1, autoAlpha: 1
+                        });
+                    }
+                });
+            }
+        });
+    } else {
+        gsap.to('.lifestyle_image', {
+            duration: 0.8, right: 0,
+            onStart: function(){
+                $('.legal_rollover').addClass('legal_rollover_shadow');
+                gsap.set('.cta_container', {zIndex: 4});
+
+                gsap.to('.cta_container', 0, {
+                    delay: 0.5, autoAlpha: 0
+                });
+            },
+            onComplete: function(){
+                gsap.set('#rectangle', {width: 300, height: 250, bottom: 0, right: 0});
+                gsap.set('.cta_container', { zIndex: 80 });
+                gsap.to([`#slide_${next} .fade_element`, '.cta_container', '#rectangle'], {
+                    duration: 0.3, delay: 0.2, autoAlpha: 1,
+                    onComplete: () => enable_nav = true
+                });
+            }
+        });
+    }
+
+    // Click out URL
+    if (next == 0) {
+        click_out_placeholder = 'intro_frame_url';
+    } else if (next == total_slides) {
+        click_out_placeholder = 'outro_frame_url';
+    } else {
+        click_out_placeholder = ['products', (next - 1), 'url'];
+
+        if (lifestyle_image_on && (next == 2)) {
+            click_out_placeholder = 'intro_frame_url';
+        }
+    }
+}
+
+function getProducts(products){
+    var selected_products = [];
+
+    products.forEach((product, index) => {
+        if(product.url.value && product.product_image.value && product.product_name.value){
+            selected_products.push(product);
+        }
+    });
+
+    if(selected_products.length == 0) {
+        throw new Error('There are no products or all products have missing required values.');
+    } else {
+        products_amount = selected_products.length;
+        return selected_products;
+    }
+}
+
+function autoScaleFont(content){
+    /* -------------------------------------------------------------
+    FUNCTIONING
+
+    The content must be set inside a span tag: 
+    $('.text').html(`<span>${content.text.value}</span>`);
+
+    The text container must have the following attributes (should be set in pixels):
+
+    .text {
+        font-size
+        max-height
+        width
+    }
+    
+    NOTES
+    - Don't use !important for this elements
+    - The child element should not have display:block
+    ---------------------------------------------------------------*/
+
+    const AUTOSCALE = content[`autoFont_${WIDTH}x${HEIGHT}`].value.toLowerCase();
+
+    if (AUTOSCALE === "true") {
+        $('[data-font_autoscale]').each(function(index, element) {
+            const parent = element;
+            const child = element.firstElementChild;
+
+            /* -- Handling possible errors -- */
+            if (!child) return;
+            if (element.style.fontSize.includes("!important")) return;
+            /* -------------------------------- */
+
+            const maxHeight = parseInt(parent.style.maxHeight) || parseInt($(parent).css('max-height')); // Use jQuery as fallback if inline style is not set
+            let currentFontSize = parseInt(parent.style.fontSize) || parseInt($(parent).css('font-size')); // Use jQuery as fallback if inline style is not set
+            
+            let parentWidth = parent.getBoundingClientRect().width;
+            let childWidth = child.getBoundingClientRect().width;
+            let childHeight = child.getBoundingClientRect().height;
+
+            while ((childHeight > maxHeight) || (childWidth > parentWidth)) {
+                currentFontSize--;
+                parent.style.fontSize = `${currentFontSize}px`;
+
+                childWidth = child.getBoundingClientRect().width;
+                childHeight = child.getBoundingClientRect().height;
+
+                if (currentFontSize < 7) break; // prevent infinite loop if font becomes too small.
+            }
+        });
+    }
+}
+
+function setOverrides(content){
+    /* aditional javascript */
+    const overrideJS = content[`overrideJS_${WIDTH}x${HEIGHT}`];
+
+    if(overrideJS){
+        $('body').append(`
+        <script type="text/javascript">
+            setTimeout(function(){
+                ${overrideJS.value}
+            }, 0);
+        </script>`);
+    }
+
+    /* aditional styles */
+    const overrideCSS = content[`overrideCSS_${WIDTH}x${HEIGHT}`];
+
+    if(overrideCSS){
+        $('head').append(`<style type="text/css">${overrideCSS.value}</style>`);
+    }
+}
+
+function createStar(id, value, starSize, container){
+    container.append(`<div class="star_${id} star"></div>`);
+
+    var myRating = raterJs({
+        element: container.find(`.star_${id}`)[0],
+        starSize: starSize,
+        readOnly: true,
+        max: 1
+    });
+
+    myRating.setRating(value);
+}
+
+function setRating(rating, container){
+    const star_size = 13.2;
+
+    container.html("");
+
+    var stars = 5;
+    var integer = Math.floor(rating);
+    var decimal = parseFloat((rating%1).toFixed(2));
+    var empty_stars = (5 - integer - Math.ceil(decimal));
+
+    do {
+        if(integer > 0){
+            createStar(stars, 1, star_size, container);
+            integer--;
+
+        } else if(decimal > 0){
+            createStar(stars, decimal, star_size, container);
+            decimal = 0;
+
+        } else if(empty_stars > 0){
+            createStar(stars, 0, star_size, container);
+            empty_stars--;
+        }
+
+        stars--;
+    } while(stars > 0);
+}
+
+function getHighScoreProduct(products) {
+    var highest_score_index = 0;
+    var highest_score = products[0].vf_score.value;
+
+    for(var i=1; i<products.length ; i++) {
+        if(Number(products[i].vf_score.value) > highest_score) {
+            highest_score = products[i].vf_score.value;
+            highest_score_index = i;
+        }
+    }
+
+    return products[highest_score_index];
+}
+
+function calculateSwipe(touchstartX, touchstartY, touchendX, touchendY) {
+    const TAP_THRESHOLD = 10; //pixel dead zone
+    const DELTA_X = Math.abs(touchendX - touchstartX);
+    const DELTA_Y = Math.abs(touchendY - touchstartY);
+  
+    if (DELTA_X > DELTA_Y && DELTA_X > TAP_THRESHOLD) {
+        if (touchendX < touchstartX) {
+            //swipe left
+            swipe_direction = 1;
+
+            if(current_slide < total_slides){
+                nextSlide(current_slide, current_slide + 1);
+            } else {
+                nextSlide(current_slide, 0);
+            }
+        } else {
+            //swipe right
+            swipe_direction = 0;
+            
+            if(current_slide > 0){
+                nextSlide(current_slide, current_slide - 1);
+            } else {
+                nextSlide(current_slide, total_slides);
+            }
+        }
+    } else if (DELTA_Y > TAP_THRESHOLD) {
+        if (touchendY < touchstartY) {
+            //swipe up
+            swipe_direction = 1;
+
+            //swipe forwards
+            if(current_slide < total_slides){
+                nextSlide(current_slide, current_slide + 1);
+            } else {
+                nextSlide(current_slide, 0);
+            }
+        } else {
+            //swipe down
+            swipe_direction = 0;
+
+            if(current_slide > 0){
+                nextSlide(current_slide, current_slide - 1);
+            } else {
+                nextSlide(current_slide, total_slides);
+            }
+        }
+    } else {
+        clickOut();
+    }
+}
+
+function hexToRgb(hex) {
+    const shorthandRegex = /^#?([a-f\d])([a-f\d])([a-f\d])$/i;
+    hex = hex.replace(shorthandRegex, function(m, r, g, b) {
+        return r + r + g + g + b + b;
+    });
+
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return result ? {
+        r: parseInt(result[1], 16),
+        g: parseInt(result[2], 16),
+        b: parseInt(result[3], 16)
+    } : null;
+}
+
+function isDark(hexColor) {
+    const rgb = hexToRgb(hexColor);
+    if(!rgb){return false;} // Handle invalid hex colors
+
+    // Calculate perceived brightness using a common formula (e.g., based on HSP)
+    const brightness = Math.sqrt(
+        0.299 * (rgb.r * rgb.r) +
+        0.587 * (rgb.g * rgb.g) +
+        0.114 * (rgb.b * rgb.b)
+    );
+
+    return brightness < BRIGHTNESS_THRESHOLD;
+}
+
+function log(title, value){
+    const IS_PREVIEW_PAGE = (window.location.href.indexOf('_lemonpiPreview') != -1);
+
+    if(IS_PREVIEW_PAGE){
+        console.groupCollapsed(`${title}: ${WIDTH}x${HEIGHT}`);
+            console.log(value);
+        console.groupEnd();
+    }
+}
+
+/////////////////
+/// CLICK OUT ///
+/////////////////
+
+function clickOut(){
+    window.dispatchEvent(
+        new CustomEvent('lemonpi.interaction/click', {
+          detail: {
+            placeholder:  click_out_placeholder,
+            query: {}
+          }
+        })
+    );
+}
+
+////////////////////
+/// START BANNER ///
+////////////////////
+
+document.addEventListener("DOMContentLoaded", function(e) {
+    window.onload = function() {
+        onLemonpiReady(function(){
+            lemonpi.subscribe(function callback(content) {
+                log('content',content);
+
+                setContent(content);
+                setEvents();
+                setOverrides(content);
+                autoScaleFont(content);
+                
+                nextSlide(0,0);
+                setAutoplay();
+            });
+        });
+    };
+});
