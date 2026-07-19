@@ -57,42 +57,95 @@ CashCows.adapter = (() => {
   }
 
   // ---- Detail page ----
-  function getDetail() {
-    const j = scanEmbeddedJSON() || {};
-    const addr = j.address || {};
-    const data = {
-      price: num(j.price?.value ?? j.price ?? j.listPrice),
-      beds: num(j.bedrooms ?? j.beds),
-      zip: addr.zipcode || addr.postalCode || zipFromText(document.title) ||
-           zipFromText(document.body.innerText.slice(0, 4000)),
-      rentZestimate: num(j.rentZestimate ?? j.rentZestimateValue),
-      taxesMonthly: null
-    };
-    // Annual tax history if present (best-effort).
-    const tax = num(j.taxAnnualAmount ?? j.taxAssessedValue == null ? null : null);
-    if (tax) data.taxesMonthly = tax / 12;
+  // Zillow's detail page is reached by client-side SPA navigation from
+  // search results, without a full reload. __NEXT_DATA__ is only populated
+  // at first server render, so on a navigated-to listing it stays frozen on
+  // the *previous* page's JSON (verified against a saved page: the script
+  // held searchPageState with 41 unrelated comps, not the subject listing).
+  // deepFind then silently returns some other listing's price/beds/rent —
+  // wrong, not null, so it never trips the "missing data" fallback. The
+  // rendered DOM always matches what's on screen, so read that first and
+  // only use the JSON scan to fill in whatever the DOM doesn't have.
+  function getBedsFromFacts() {
+    for (const c of document.querySelectorAll('[data-testid="bed-bath-sqft-fact-container"]')) {
+      const m = c.textContent.match(/(\d+)\s*beds?/i);
+      if (m) return Number(m[1]);
+    }
+    return null;
+  }
 
-    // DOM fallbacks for anything the scan missed.
-    if (!data.price) {
-      const el = document.querySelector('[data-testid="price"], [data-test="property-price"], span[class*="Price"]');
-      data.price = num(el?.textContent);
+  function getTaxesMonthly() {
+    const cell = document.querySelector('[data-testid="tax-money-cell"]');
+    const m = cell && cell.textContent.match(/\$[\d,]+/);
+    return m ? num(m[0]) / 12 : null;
+  }
+
+  function getDetail() {
+    const priceEl = document.querySelector('[data-testid="price"], [data-test="property-price"], span[class*="Price"]');
+    const rentEl = document.querySelector('[data-testid="rent-zestimate"]');
+    const bodyBedsMatch = document.body.innerText.match(/(\d+)\s*bed/i);
+
+    const data = {
+      price: num(priceEl?.textContent),
+      beds: getBedsFromFacts() ?? (bodyBedsMatch ? Number(bodyBedsMatch[1]) : null),
+      zip: zipFromText(document.title) || zipFromText(document.body.innerText.slice(0, 4000)),
+      rentZestimate: num(rentEl?.textContent),
+      taxesMonthly: getTaxesMonthly()
+    };
+
+    if (!data.price || data.beds == null || !data.zip || data.rentZestimate == null) {
+      const j = scanEmbeddedJSON();
+      if (j) {
+        const addr = j.address || {};
+        data.price = data.price || num(j.price?.value ?? j.price ?? j.listPrice);
+        data.beds = data.beds ?? num(j.bedrooms ?? j.beds);
+        data.zip = data.zip || addr.zipcode || addr.postalCode || null;
+        data.rentZestimate = data.rentZestimate ?? num(j.rentZestimate ?? j.rentZestimateValue);
+      }
     }
-    if (!data.beds) {
-      const m = document.body.innerText.match(/(\d+)\s*bed/i);
-      data.beds = m ? Number(m[1]) : null;
-    }
+
     data.ok = !!(data.price && data.zip);
     return data;
   }
 
   // ---- Search results cards ----
-  // Selectors here are historical Zillow patterns — VERIFY IN DEVTOOLS and
-  // update; this is the expected first breakage point.
+  // Cards carry a data-hdp-srp-context attribute: URL-encoded JSON with the
+  // full homeInfo (price, bedrooms, zipcode, rentZestimate, ...) for that
+  // listing, verified against a saved search page. Far more robust than
+  // parsing rendered card text. Fall back to DOM text if it's ever missing.
   const CARD_SELECTORS = [
-    'article[data-test="property-card"]',
+    'article[data-testid="property-card"]',
     'li[class*="ListItem"] article',
     'div[id^="zpid_"]'
   ];
+
+  function cardFromContext(el) {
+    const raw = el.getAttribute("data-hdp-srp-context");
+    if (!raw) return null;
+    try {
+      const hi = JSON.parse(decodeURIComponent(raw)).homeInfo || {};
+      const price = num(hi.price);
+      const zip = hi.zipcode || null;
+      if (!price || !zip) return null;
+      return {
+        el, price, zip,
+        beds: hi.bedrooms != null ? Number(hi.bedrooms) : null,
+        rentZestimate: num(hi.rentZestimate)
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function cardFromText(el) {
+    const text = el.innerText || "";
+    const priceEl = el.querySelector('[data-testid="property-card-price"], [data-test="property-card-price"], span[class*="Price"]');
+    const bedsMatch = text.match(/(\d+)\s*bd/i);
+    const price = num(priceEl?.textContent) ?? num((text.match(/\$[\d,]+/) || [])[0]);
+    const zip = zipFromText(text);
+    if (!price || !zip) return null;
+    return { el, price, zip, beds: bedsMatch ? Number(bedsMatch[1]) : null, rentZestimate: null };
+  }
 
   function getCards() {
     let cards = [];
@@ -100,17 +153,7 @@ CashCows.adapter = (() => {
       cards = document.querySelectorAll(sel);
       if (cards.length) break;
     }
-    return Array.from(cards).map((el) => {
-      const text = el.innerText || "";
-      const priceEl = el.querySelector('[data-test="property-card-price"], span[class*="Price"]');
-      const bedsMatch = text.match(/(\d+)\s*bd/i);
-      return {
-        el,
-        price: num(priceEl?.textContent) ?? num((text.match(/\$[\d,]+/) || [])[0]),
-        beds: bedsMatch ? Number(bedsMatch[1]) : null,
-        zip: zipFromText(text)
-      };
-    }).filter((c) => c.price && c.zip);
+    return Array.from(cards).map((el) => cardFromContext(el) || cardFromText(el)).filter(Boolean);
   }
 
   function isDetailPage() { return /\/homedetails\//.test(location.pathname); }
