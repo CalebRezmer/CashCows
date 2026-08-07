@@ -4,22 +4,27 @@
  * the Chrome extension bundle (see src/ + manifest.json for that).
  *
  * ============================================================================
- * CAVEAT — READ BEFORE RUNNING A FULL NATIONAL PULL
+ * VERIFICATION STATUS (2026-08-07)
  * ============================================================================
- * The response field names below (STATE_LIST_FIELDS, COUNTY_LIST_FIELDS,
- * parseFmrPayload) are written from the HUD USER FMR API's documented/
- * typical shape, but this has NOT been verified against a live response —
- * there was no API token available to test against while writing this.
- * Before trusting a full run:
+ * listStates(), listCounties(), and parseFmrPayload() have been checked
+ * against real live responses (Milwaukee County WI fips 5507999999 for a
+ * standard/non-SAFMR county, Cook County IL fips 1703199999 for a SAFMR
+ * one) and fixed to match reality — field names, the SAFMR-vs-standard
+ * detection (smallarea_status), the fiscal year living in a different spot
+ * depending on which shape you get, and the bogus "MSA level" row mixed
+ * into SAFMR ZIP arrays are all handled per what those two counties
+ * actually returned.
  *
- *   1. Get your HUD_API_TOKEN (sign up at huduser.gov, generate a token).
- *   2. Run with DEBUG_SAMPLE=1 and a single state, e.g.:
- *        DEBUG_SAMPLE=1 HUD_API_TOKEN=... node --experimental-strip-types \
- *          pull-hud-data.ts --state=WI
- *      This dumps the raw JSON for the first state/county/data call instead
- *      of writing anything, so you can confirm the field names match.
- *   3. Adjust parseFmrPayload()/the list endpoints' field names if they
- *      don't, then run for real.
+ * NOT yet verified: a full run against many counties/states back-to-back
+ * (rate-limit behavior under sustained load, and whether every state
+ * follows the same two shapes or has its own quirks), and the Supabase
+ * upsert path end-to-end (no project existed yet to test against). Before
+ * trusting a full national run, do a small one first:
+ *   HUD_API_TOKEN=... SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
+ *     ZIP_COUNTY_CROSSWALK_PATH=... npx tsx pull-hud-data.ts --state=WI
+ * and spot-check a few rows in payment_standards before running all 50 states.
+ * DEBUG_SAMPLE=1 is still there if a specific state/county looks wrong and
+ * you want to see its raw response without writing anything.
  * ============================================================================
  */
 
@@ -142,23 +147,30 @@ interface ParsedFmr {
   rows: Array<{ zip: string | null; rents: Record<number, number> }>;
 }
 
-// Parses whatever `data/{entityid}` returns into a normalized shape. HUD's
-// SAFMR responses nest per-ZIP entries; standard county/metro FMRs return a
-// single set of 0-4BR numbers for the whole entity. Field names here
-// (basicdata, Zip Code / zip_code, Efficiency/One-Bedroom/etc. or "40th"
-// style keys) are a best-effort guess at the documented shape — confirm
-// with DEBUG_SAMPLE=1 before trusting this.
+// Parses whatever `data/{entityid}` returns into a normalized shape.
+// VERIFIED against live responses (2026-08-07, Milwaukee County WI fips
+// 5507999999 for standard, Cook County IL fips 1703199999 for SAFMR):
+//
+//  - Standard (non-SAFMR): { data: { ..., basicdata: { Efficiency, One-Bedroom,
+//    ..., Four-Bedroom, year } } } — basicdata is a single OBJECT, and the
+//    fiscal year is nested INSIDE it, not at the top level.
+//  - SAFMR: { data: { ..., smallarea_status: "1", year, basicdata: [ {
+//    zip_code: "MSA level", ... }, { zip_code: "60002", ... }, ... ] } } —
+//    basicdata is an ARRAY of per-ZIP entries, fiscal year IS at the top
+//    level here (opposite of the standard case), and the array's first
+//    entry is a bogus "MSA level" summary row, not a real ZIP — filtered
+//    out below via a 5-digit-ZIP check.
 function parseFmrPayload(raw: any): ParsedFmr {
   const body = raw?.data ?? raw;
-  const fiscalYear = Number(body?.year ?? body?.fmr_year ?? CURRENT_FISCAL_YEAR);
   const basicdata = body?.basicdata;
+  const isSmallArea = body?.smallarea_status === "1" || (Array.isArray(basicdata) && basicdata.length > 0);
 
   const bedroomKeys: Array<[number, string[]]> = [
-    [0, ["Efficiency", "efficiency", "studio"]],
-    [1, ["One-Bedroom", "one_bedroom", "1br"]],
-    [2, ["Two-Bedroom", "two_bedroom", "2br"]],
-    [3, ["Three-Bedroom", "three_bedroom", "3br"]],
-    [4, ["Four-Bedroom", "four_bedroom", "4br"]]
+    [0, ["Efficiency"]],
+    [1, ["One-Bedroom"]],
+    [2, ["Two-Bedroom"]],
+    [3, ["Three-Bedroom"]],
+    [4, ["Four-Bedroom"]]
   ];
 
   function extractRents(entry: any): Record<number, number> {
@@ -175,20 +187,23 @@ function parseFmrPayload(raw: any): ParsedFmr {
     return rents;
   }
 
-  if (Array.isArray(basicdata) && basicdata.length && (basicdata[0].zip_code || basicdata[0]["ZIP Code"])) {
-    // Small Area FMR: one entry per ZIP.
+  if (isSmallArea && Array.isArray(basicdata)) {
+    const fiscalYear = Number(body?.year ?? CURRENT_FISCAL_YEAR);
+    const zipRows = basicdata.filter((entry: any) => /^\d{5}$/.test(String(entry?.zip_code ?? "").trim()));
     return {
       fiscalYear,
       isSmallArea: true,
-      rows: basicdata.map((entry: any) => ({
-        zip: String(entry.zip_code ?? entry["ZIP Code"]),
+      rows: zipRows.map((entry: any) => ({
+        zip: String(entry.zip_code).trim(),
         rents: extractRents(entry)
       }))
     };
   }
 
-  // Standard county/metro FMR: one set of numbers for the whole entity.
+  // Standard county/metro FMR: one set of numbers for the whole entity,
+  // fiscal year nested inside basicdata rather than at the top level.
   const entry = Array.isArray(basicdata) ? basicdata[0] : basicdata ?? body;
+  const fiscalYear = Number(entry?.year ?? body?.year ?? CURRENT_FISCAL_YEAR);
   return {
     fiscalYear,
     isSmallArea: false,
