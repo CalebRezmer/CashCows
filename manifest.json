@@ -17,6 +17,7 @@
         "src/adapter.js",
         "src/panel.js",
         "src/badges.js",
+        "src/mapBadges.js",
         "src/content.js"
       ],
       "run_at": "document_idle"

@@ -9,25 +9,49 @@ CashCows.badges = (() => {
     return "#C4453C";
   }
 
+  // Find the actual price text node by its known value rather than guessing
+  // a class name — we already trust card.price (parsed from Zillow's own
+  // JSON), so search for the leaf element whose rendered text matches it
+  // exactly. Skips hidden duplicates (e.g. aria-only labels) via a size
+  // check. No match yet (not rendered/hydrated) — caller retries next cycle.
+  function findPriceEl(cardEl, price) {
+    const target = `$${price.toLocaleString()}`;
+    const walker = document.createTreeWalker(cardEl, NodeFilter.SHOW_ELEMENT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.children.length === 0 && node.textContent.trim() === target) {
+        const r = node.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return node;
+      }
+    }
+    return null;
+  }
+
   function apply() {
     for (const card of CashCows.adapter.getCards()) {
       if (card.el.querySelector(".cashcows-badge")) continue;
+      const priceEl = findPriceEl(card.el, card.price);
+      if (!priceEl) continue;
+
       const result = CashCows.engine.cashflow({
         price: card.price, zip: card.zip, br: card.beds ?? 3, marketRent: null
       });
       const cf = result.cashflow;
-      const b = document.createElement("div");
+      const b = document.createElement("span");
       b.className = "cashcows-badge";
-      b.textContent = `🐄 ${cf < 0 ? "−" : "+"}$${Math.abs(cf).toLocaleString()} est.`;
+      // Two explicit elements + flex `gap`, not a whitespace text node —
+      // flex containers can collapse whitespace-only text between flex
+      // items to zero width, which is why "$205" and "est." ran together.
+      b.innerHTML = `<span>🐄 ${cf < 0 ? "−" : "+"}$${Math.abs(cf).toLocaleString()}</span>` +
+        `<span style="opacity:.7;border-bottom:1px dotted rgba(255,255,255,.8);">est.</span>`;
       Object.assign(b.style, {
-        position: "absolute", top: "8px", left: "8px", zIndex: 10,
+        display: "inline-flex", alignItems: "center", gap: "5px", marginLeft: "8px", verticalAlign: "middle",
         background: badgeColor(cf), color: "#fff",
-        font: "700 12px/1 -apple-system, 'Segoe UI', Roboto, sans-serif",
-        padding: "5px 8px", borderRadius: "999px",
-        boxShadow: "0 1px 3px rgba(0,0,0,.25)", pointerEvents: "none"
+        font: "700 14px/1 -apple-system, 'Segoe UI', Roboto, sans-serif",
+        padding: "6px 11px", borderRadius: "999px",
+        boxShadow: "0 1px 2px rgba(0,0,0,.2)"
       });
-      if (getComputedStyle(card.el).position === "static") card.el.style.position = "relative";
-      card.el.appendChild(b);
+      priceEl.insertAdjacentElement("afterend", b);
     }
   }
 

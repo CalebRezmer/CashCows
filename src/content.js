@@ -6,6 +6,7 @@
       setTimeout(() => CashCows.panel.inject(), 800);
     } else if (CashCows.adapter.isSearchPage()) {
       CashCows.badges.observe();
+      CashCows.mapBadges.observe();
     }
   }
 

@@ -130,7 +130,9 @@ CashCows.adapter = (() => {
       return {
         el, price, zip,
         beds: hi.bedrooms != null ? Number(hi.bedrooms) : null,
-        rentZestimate: num(hi.rentZestimate)
+        rentZestimate: num(hi.rentZestimate),
+        lat: typeof hi.latitude === "number" ? hi.latitude : null,
+        lng: typeof hi.longitude === "number" ? hi.longitude : null
       };
     } catch {
       return null;
@@ -144,7 +146,7 @@ CashCows.adapter = (() => {
     const price = num(priceEl?.textContent) ?? num((text.match(/\$[\d,]+/) || [])[0]);
     const zip = zipFromText(text);
     if (!price || !zip) return null;
-    return { el, price, zip, beds: bedsMatch ? Number(bedsMatch[1]) : null, rentZestimate: null };
+    return { el, price, zip, beds: bedsMatch ? Number(bedsMatch[1]) : null, rentZestimate: null, lat: null, lng: null };
   }
 
   function getCards() {
@@ -156,6 +158,48 @@ CashCows.adapter = (() => {
     return Array.from(cards).map((el) => cardFromContext(el) || cardFromText(el)).filter(Boolean);
   }
 
+  // ---- Search page map pins ----
+  // Zillow keeps a wide buffer of pins mounted at once (not just the ones
+  // backing the current results page — verified live: 100 markers existed
+  // for a page showing 10 cards), so panning doesn't need a refetch. Pins
+  // only carry a rounded price ("120K", "105.9K"), no zpid/zip, so there's
+  // no reliable per-pin ID to key off of. Scope to what's actually visible
+  // in the map viewport and let the caller correlate by price against
+  // getCards() (mapBadges.js does this, skipping anything ambiguous).
+  function getMapViewportEl() {
+    let el = document.querySelector(".BulkPropertyMapMarker");
+    while (el) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 200 && r.height > 200) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function getMapViewportRect() {
+    const el = getMapViewportEl();
+    return el ? el.getBoundingClientRect() : null;
+  }
+
+  function getMapMarkers() {
+    const viewport = getMapViewportRect();
+    const markers = document.querySelectorAll('.BulkPropertyMapMarker [data-test="property-marker"]');
+    return Array.from(markers).map((el) => {
+      const pill = el.querySelector(".property-pill");
+      if (!pill) return null;
+      const rect = pill.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      if (viewport && (cx < viewport.left || cx > viewport.right || cy < viewport.top || cy > viewport.bottom)) {
+        return null;
+      }
+      const m = pill.textContent.match(/([\d.]+)\s*K/i);
+      if (!m) return null;
+      return { el, pill, priceApprox: parseFloat(m[1]) * 1000, cx, cy };
+    }).filter(Boolean);
+  }
+
   function isDetailPage() { return /\/homedetails\//.test(location.pathname); }
   function isSearchPage() {
     return /\/(homes|for_sale|milwaukee|.*_rb)/i.test(location.pathname) && !isDetailPage();
@@ -164,7 +208,9 @@ CashCows.adapter = (() => {
   CashCows.debug = () => {
     console.log("[CashCows] detail:", getDetail());
     console.log("[CashCows] cards:", getCards().length, getCards().slice(0, 3));
+    console.log("[CashCows] map markers:", getMapMarkers().length);
+    if (CashCows.mapBadges) console.log("[CashCows] map matches:", CashCows.mapBadges.debugMatches());
   };
 
-  return { getDetail, getCards, isDetailPage, isSearchPage };
+  return { getDetail, getCards, getMapMarkers, getMapViewportEl, isDetailPage, isSearchPage };
 })();
