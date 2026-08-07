@@ -8,7 +8,7 @@ create table if not exists payment_standards (
   bedroom_size smallint not null, -- 0=studio ... 6
   payment_standard integer not null, -- dollars
   fiscal_year integer not null,
-  source text not null default 'hud_safmr', -- 'hud_safmr' | 'hud_fmr_county'
+  source text not null default 'hud_fmr_county', -- 'hud_fmr_county' (flat, county-wide) | 'hud_safmr_advisory' (real per-ZIP, not legally mandated for this metro) | 'hud_safmr_mandatory' (real per-ZIP, legally required standard)
   updated_at timestamptz not null default now(),
   unique (zip_code, bedroom_size, fiscal_year)
 );

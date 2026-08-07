@@ -64,6 +64,22 @@ CashCows.paymentStandardApi = (() => {
     return Array.isArray(rows) && rows.length ? rows[0] : null;
   }
 
+  // pull-hud-data.ts writes distinct source values depending on how
+  // precise the underlying number actually is — a flat county-wide
+  // baseline vs. real per-ZIP Small Area FMR data (which itself splits
+  // into legally mandatory vs. advisory/optional for that metro, per
+  // HUD's own smallarea_status flag). Surface that distinction rather
+  // than collapsing everything non-PHA into one generic "estimate" label.
+  function describeSource(row) {
+    if (row.pha_name) return `${row.pha_name} (PHA-verified)`;
+    switch (row.source) {
+      case "hud_safmr_mandatory": return "HUD Small Area FMR (mandated, per-ZIP)";
+      case "hud_safmr_advisory":  return "HUD Small Area FMR (advisory, per-ZIP)";
+      case "hud_fmr_county":      return "HUD Fair Market Rent (county-wide estimate)";
+      default:                    return "HUD Fair Market Rent (estimate)";
+    }
+  }
+
   // Synchronous. Returns { amount, source, fiscalYear } if cached, else
   // null — never awaits the network.
   function get(zip, beds) {
@@ -81,7 +97,7 @@ CashCows.paymentStandardApi = (() => {
           if (!row) return;
           const entry = {
             amount: row.payment_standard,
-            source: row.pha_name ? `${row.pha_name} (PHA-verified)` : "HUD SAFMR (estimate)",
+            source: describeSource(row),
             fiscalYear: row.fiscal_year,
             fetchedAt: Date.now()
           };
