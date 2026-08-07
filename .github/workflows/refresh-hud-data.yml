@@ -1,0 +1,46 @@
+name: Refresh HUD payment standards
+
+# HUD publishes new FMRs effective each October 1. Runs automatically each
+# October, plus supports a manual trigger for testing/re-runs.
+on:
+  schedule:
+    - cron: "0 12 2 10 *" # 12:00 UTC on Oct 2 — a day after HUD's effective date, in case of publish delays
+  workflow_dispatch:
+    inputs:
+      state:
+        description: "Optional: limit to one state code (e.g. WI) for a test run"
+        required: false
+        default: ""
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm install
+
+      # The ZIP-county crosswalk is a static reference file (HUD's own
+      # publication), not something regenerated per run — commit it into
+      # pipeline/ (e.g. pipeline/zip-county-crosswalk.csv) after downloading
+      # it once from huduser.gov/portal/datasets/usps_crosswalk.html, and
+      # update this path if you name/place it differently.
+      - name: Pull HUD data
+        env:
+          HUD_API_TOKEN: ${{ secrets.HUD_API_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ZIP_COUNTY_CROSSWALK_PATH: ./zip-county-crosswalk.csv
+        run: |
+          if [ -n "${{ github.event.inputs.state }}" ]; then
+            npx tsx pull-hud-data.ts --state=${{ github.event.inputs.state }}
+          else
+            npx tsx pull-hud-data.ts
+          fi

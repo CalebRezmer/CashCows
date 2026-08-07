@@ -40,9 +40,20 @@ CashCows.DATA = {
 };
 
 CashCows.paymentStandard = function (zip, br) {
+  const b = Math.max(0, Math.min(br ?? 3, 6));
+
+  // API (national HUD SAFMR + PHA overrides) takes priority when
+  // available — see paymentStandardApi.js. Cache-first and synchronous:
+  // returns null on a cold cache rather than blocking, so this always
+  // falls through to the local table below until the API warms up (or
+  // isn't configured at all, e.g. before apiConfig.js is filled in).
+  const apiResult = CashCows.paymentStandardApi?.get(zip, b);
+  if (apiResult) return { amount: apiResult.amount, source: apiResult.source };
+
+  // Local Milwaukee (HACM) fallback — only covers 0-4BR.
   const d = CashCows.DATA.hacm;
-  const b = Math.max(0, Math.min(br ?? 3, 4));
+  const localBeds = Math.min(b, 4);
   const ex = d.exceptions[zip];
-  if (ex && ex[b] != null) return { amount: ex[b], source: `${d.label} · ZIP ${zip}` };
-  return { amount: d.base[b], source: `${d.label} · base` };
+  if (ex && ex[localBeds] != null) return { amount: ex[localBeds], source: `${d.label} · ZIP ${zip}` };
+  return { amount: d.base[localBeds], source: `${d.label} · base` };
 };

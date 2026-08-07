@@ -1,0 +1,98 @@
+// CashCows payment-standard API client — cache-first, never blocks
+// rendering. engine/panel/badges all call CashCows.paymentStandard()
+// synchronously many times per render pass (once per visible card/pin),
+// so this can't introduce an async wait into that path. Instead: return a
+// cached result immediately if we have one, else return null and kick off
+// a background fetch so it's ready NEXT time. Callers fall back to the
+// local Milwaukee table (data.js) whenever this returns null — the
+// extension works exactly as it did before this file existed until the
+// API is configured (see apiConfig.js) and the cache warms up.
+window.CashCows = window.CashCows || {};
+
+CashCows.paymentStandardApi = (() => {
+  const TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days, per spec
+  const STORAGE_KEY = "cashcows_payment_standards";
+
+  const cache = new Map();     // "zip:beds" -> { amount, source, fiscalYear, fetchedAt }
+  const inFlight = new Set();  // "zip:beds" currently being fetched — avoid duplicate requests
+  let storageLoaded = false;
+
+  const key = (zip, beds) => `${zip}:${beds}`;
+
+  function configured() {
+    const c = CashCows.API_CONFIG;
+    return !!(c && c.supabaseUrl && c.supabaseAnonKey);
+  }
+
+  // Best-effort, fire-and-forget. Until this resolves, get() just has
+  // nothing cached yet and callers fall back to local data, same as if
+  // this file didn't exist.
+  function loadFromStorage() {
+    if (storageLoaded || !chrome?.storage?.local) return;
+    storageLoaded = true;
+    chrome.storage.local.get(STORAGE_KEY, (result) => {
+      const stored = result?.[STORAGE_KEY] || {};
+      const now = Date.now();
+      for (const [k, v] of Object.entries(stored)) {
+        if (v && now - v.fetchedAt < TTL_MS) cache.set(k, v);
+      }
+    });
+  }
+
+  function persist(k, entry) {
+    if (!chrome?.storage?.local) return;
+    chrome.storage.local.get(STORAGE_KEY, (result) => {
+      const stored = result?.[STORAGE_KEY] || {};
+      stored[k] = entry;
+      chrome.storage.local.set({ [STORAGE_KEY]: stored });
+    });
+  }
+
+  async function fetchFromApi(zip, beds) {
+    const c = CashCows.API_CONFIG;
+    const res = await fetch(`${c.supabaseUrl}/rest/v1/rpc/get_payment_standard`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: c.supabaseAnonKey,
+        Authorization: `Bearer ${c.supabaseAnonKey}`
+      },
+      body: JSON.stringify({ p_zip: zip, p_beds: beds })
+    });
+    if (!res.ok) throw new Error(`payment-standard API ${res.status}`);
+    const rows = await res.json();
+    return Array.isArray(rows) && rows.length ? rows[0] : null;
+  }
+
+  // Synchronous. Returns { amount, source, fiscalYear } if cached, else
+  // null — never awaits the network.
+  function get(zip, beds) {
+    loadFromStorage();
+    if (!configured()) return null;
+
+    const k = key(zip, beds);
+    const cached = cache.get(k);
+    if (cached && Date.now() - cached.fetchedAt < TTL_MS) return cached;
+
+    if (!inFlight.has(k)) {
+      inFlight.add(k);
+      fetchFromApi(zip, beds)
+        .then((row) => {
+          if (!row) return;
+          const entry = {
+            amount: row.payment_standard,
+            source: row.pha_name ? `${row.pha_name} (PHA-verified)` : "HUD SAFMR (estimate)",
+            fiscalYear: row.fiscal_year,
+            fetchedAt: Date.now()
+          };
+          cache.set(k, entry);
+          persist(k, entry);
+        })
+        .catch((err) => console.warn("[CashCows] payment-standard API fetch failed:", err))
+        .finally(() => inFlight.delete(k));
+    }
+    return null;
+  }
+
+  return { get };
+})();

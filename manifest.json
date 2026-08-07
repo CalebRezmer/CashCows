@@ -8,10 +8,14 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+  "permissions": ["storage"],
+  "host_permissions": ["https://*.supabase.co/*"],
   "content_scripts": [
     {
       "matches": ["https://www.zillow.com/*"],
       "js": [
+        "src/apiConfig.js",
+        "src/paymentStandardApi.js",
         "src/data.js",
         "src/engine.js",
         "src/adapter.js",
