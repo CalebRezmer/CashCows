@@ -30,9 +30,10 @@
  * whether every state/metro follows the same shape or has its own
  * quirks), and the Supabase upsert path end-to-end (no project existed
  * yet when this was written). Before trusting a full national run, do a
- * small one first:
+ * small one first. ZIP_COUNTY_CROSSWALK_PATH is optional — omit it to
+ * skip Phase 1 and test just the Phase 2 scraper:
  *   HUD_API_TOKEN=... SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
- *     ZIP_COUNTY_CROSSWALK_PATH=... npx tsx pull-hud-data.ts --state=WI --metro=Milwaukee
+ *     npx tsx pull-hud-data.ts --metro=Milwaukee
  * and spot-check a few rows in payment_standards (including that
  * different ZIPs in the same metro actually got different numbers, not
  * just the phase-1 flat fallback) before running the full national pull
@@ -88,7 +89,11 @@ function requireEnv(name: string): string {
 const HUD_API_TOKEN = requireEnv("HUD_API_TOKEN");
 const SUPABASE_URL = requireEnv("SUPABASE_URL");
 const SUPABASE_SERVICE_ROLE_KEY = requireEnv("SUPABASE_SERVICE_ROLE_KEY");
-const ZIP_COUNTY_CROSSWALK_PATH = requireEnv("ZIP_COUNTY_CROSSWALK_PATH");
+// Optional, not required: only Phase 1 (flat county baseline) needs this —
+// Phase 2 (the metro SAFMR scraper) doesn't touch it at all. Missing it
+// just skips Phase 1 with a warning, so a scraper-only test run doesn't
+// need to track down the crosswalk file first.
+const ZIP_COUNTY_CROSSWALK_PATH = process.env.ZIP_COUNTY_CROSSWALK_PATH || "";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
@@ -334,9 +339,6 @@ async function isMandatorySafmr(metroCode: string): Promise<boolean> {
 async function main() {
   console.log(`CashCows HUD pull starting (fiscal year ${CURRENT_FISCAL_YEAR})${DEBUG_SAMPLE ? " [DEBUG_SAMPLE mode]" : ""}`);
 
-  const countyToZips = loadCrosswalk(ZIP_COUNTY_CROSSWALK_PATH);
-  console.log(`Loaded crosswalk: ${countyToZips.size} counties`);
-
   let zipsWritten = 0;
   let countiesProcessed = 0;
   let errors = 0;
@@ -349,6 +351,12 @@ async function main() {
   }> = [];
 
   // ---- Phase 1: flat county-wide baseline (JSON API) ----
+  if (!ZIP_COUNTY_CROSSWALK_PATH) {
+    console.log("No ZIP_COUNTY_CROSSWALK_PATH set — skipping Phase 1 (flat county baseline). Only Phase 2 (metro SAFMR scraper) will run.");
+  } else {
+  const countyToZips = loadCrosswalk(ZIP_COUNTY_CROSSWALK_PATH);
+  console.log(`Loaded crosswalk: ${countyToZips.size} counties`);
+
   let states = await listStates();
   if (ONLY_STATE) states = states.filter((s) => s.state_code === ONLY_STATE);
   if (!states.length) {
@@ -397,7 +405,10 @@ async function main() {
 
       for (const row of parsed.rows) {
         const rents = extrapolateBedrooms(row.rents);
-        const source = parsed.isSmallArea ? "hud_safmr" : "hud_fmr_county";
+        // isSmallArea true here means the JSON API itself returned real
+        // per-ZIP data for this entity, which only happens for mandated
+        // SAFMR areas (see parseFmrPayload) — matches Phase 2's taxonomy.
+        const source = parsed.isSmallArea ? "hud_safmr_mandatory" : "hud_fmr_county";
         const zipsForRow = row.zip ? [row.zip] : countyToZips.get(county.fips_code) ?? [];
 
         if (!zipsForRow.length) {
@@ -432,6 +443,7 @@ async function main() {
 
   await flush(rowBuffer);
   console.log(`Phase 1 (county baseline) done. Counties processed: ${countiesProcessed}, ZIPs written: ${zipsWritten}, errors: ${errors}`);
+  }
 
   // ---- Phase 2: real per-ZIP Advisory/mandated SAFMR (HTML scraper) ----
   let metroZipsWritten = 0;
