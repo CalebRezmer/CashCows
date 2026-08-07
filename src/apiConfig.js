@@ -11,6 +11,6 @@
 window.CashCows = window.CashCows || {};
 
 CashCows.API_CONFIG = {
-  supabaseUrl: "",    // e.g. "https://xxxx.supabase.co"
-  supabaseAnonKey: "" // Project Settings -> API -> anon/public key
+  supabaseUrl: "https://jlsfukxziwvtfctiuilk.supabase.co",
+  supabaseAnonKey: "sb_publishable_bfI6TF6HNP-66GqKk7vYnA_FmJqqXd0" // publishable key — safe to embed, verified working end-to-end 2026-08-07
 };
