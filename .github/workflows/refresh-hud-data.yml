@@ -8,7 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       state:
-        description: "Optional: limit to one state code (e.g. WI) for a test run"
+        description: "Optional: limit Phase 1 (county baseline) to one state code, e.g. WI"
+        required: false
+        default: ""
+      metro:
+        description: "Optional: limit Phase 2 (SAFMR scraper) to metros whose name contains this, e.g. Milwaukee"
         required: false
         default: ""
 
@@ -28,19 +32,27 @@ jobs:
       - run: npm install
 
       # The ZIP-county crosswalk is a static reference file (HUD's own
-      # publication), not something regenerated per run — commit it into
-      # pipeline/ (e.g. pipeline/zip-county-crosswalk.csv) after downloading
-      # it once from huduser.gov/portal/datasets/usps_crosswalk.html, and
-      # update this path if you name/place it differently.
+      # publication) that only Phase 1 (flat county baseline) needs —
+      # Phase 2 (the metro SAFMR scraper, verified working end-to-end for
+      # Milwaukee and Chicago) doesn't touch it at all. Nobody's downloaded
+      # it yet, so this checks whether it's actually present in the repo
+      # rather than assuming — Phase 1 is skipped automatically if it's
+      # missing (same as every manual test run so far), and will start
+      # running on its own the moment the file's added at
+      # pipeline/zip-county-crosswalk.csv, no workflow edit needed.
       - name: Pull HUD data
         env:
           HUD_API_TOKEN: ${{ secrets.HUD_API_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          ZIP_COUNTY_CROSSWALK_PATH: ./zip-county-crosswalk.csv
         run: |
-          if [ -n "${{ github.event.inputs.state }}" ]; then
-            npx tsx pull-hud-data.ts --state=${{ github.event.inputs.state }}
+          ARGS=""
+          if [ -n "${{ github.event.inputs.state }}" ]; then ARGS="$ARGS --state=${{ github.event.inputs.state }}"; fi
+          if [ -n "${{ github.event.inputs.metro }}" ]; then ARGS="$ARGS --metro=${{ github.event.inputs.metro }}"; fi
+          if [ -f "./zip-county-crosswalk.csv" ]; then
+            export ZIP_COUNTY_CROSSWALK_PATH="./zip-county-crosswalk.csv"
+            echo "Crosswalk file found — Phase 1 (flat county baseline) will run."
           else
-            npx tsx pull-hud-data.ts
+            echo "No crosswalk file at pipeline/zip-county-crosswalk.csv — Phase 1 skipped. Only Phase 2 (metro SAFMR scraper) will run."
           fi
+          npx tsx pull-hud-data.ts $ARGS
