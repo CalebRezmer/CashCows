@@ -16,6 +16,11 @@ on:
         description: "Optional: limit Phase 2 (SAFMR scraper) to metros whose name contains this, e.g. Milwaukee"
         required: false
         default: ""
+      skip_phase1:
+        description: "Skip Phase 1 (flat county baseline) for a faster Phase-2-only test run"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   refresh:
@@ -32,15 +37,10 @@ jobs:
 
       - run: npm install
 
-      # The ZIP-county crosswalk is a static reference file (HUD's own
-      # publication) that only Phase 1 (flat county baseline) needs —
-      # Phase 2 (the metro SAFMR scraper, verified working end-to-end for
-      # Milwaukee and Chicago) doesn't touch it at all. Nobody's downloaded
-      # it yet, so this checks whether it's actually present in the repo
-      # rather than assuming — Phase 1 is skipped automatically if it's
-      # missing (same as every manual test run so far), and will start
-      # running on its own the moment the file's added at
-      # pipeline/zip-county-crosswalk.csv, no workflow edit needed.
+      # Phase 1's ZIP-county crosswalk is now pulled live from HUD's own
+      # USPS crosswalk API (same HUD_API_TOKEN as everything else) instead
+      # of needing a downloaded file committed here — see
+      # fetchZipCountyCrosswalk() in pull-hud-data.ts.
       - name: Pull HUD data
         env:
           HUD_API_TOKEN: ${{ secrets.HUD_API_TOKEN }}
@@ -50,10 +50,5 @@ jobs:
           ARGS=""
           if [ -n "${{ github.event.inputs.state }}" ]; then ARGS="$ARGS --state=${{ github.event.inputs.state }}"; fi
           if [ -n "${{ github.event.inputs.metro }}" ]; then ARGS="$ARGS --metro=${{ github.event.inputs.metro }}"; fi
-          if [ -f "./zip-county-crosswalk.csv" ]; then
-            export ZIP_COUNTY_CROSSWALK_PATH="./zip-county-crosswalk.csv"
-            echo "Crosswalk file found — Phase 1 (flat county baseline) will run."
-          else
-            echo "No crosswalk file at pipeline/zip-county-crosswalk.csv — Phase 1 skipped. Only Phase 2 (metro SAFMR scraper) will run."
-          fi
+          if [ "${{ github.event.inputs.skip_phase1 }}" = "true" ]; then ARGS="$ARGS --skip-phase1"; fi
           npx tsx pull-hud-data.ts $ARGS

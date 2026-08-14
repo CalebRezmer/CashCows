@@ -29,16 +29,20 @@
  * counties/metros back-to-back (rate-limit behavior under sustained load,
  * whether every state/metro follows the same shape or has its own
  * quirks), and the Supabase upsert path end-to-end (no project existed
- * yet when this was written). Before trusting a full national run, do a
- * small one first. ZIP_COUNTY_CROSSWALK_PATH is optional — omit it to
- * skip Phase 1 and test just the Phase 2 scraper:
+ * yet when this was written). Also NOT yet verified: fetchZipCountyCrosswalk()'s
+ * parsing of the USPS crosswalk API's query=All response — written from
+ * docs whose own field table and example JSON disagree with each other,
+ * see the SPEC FLAG comment above that function. Before trusting a full
+ * national run, do a small one first:
  *   HUD_API_TOKEN=... SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
- *     npx tsx pull-hud-data.ts --metro=Milwaukee
- * and spot-check a few rows in payment_standards (including that
- * different ZIPs in the same metro actually got different numbers, not
- * just the phase-1 flat fallback) before running the full national pull
- * (drop --state/--metro entirely). DEBUG_SAMPLE=1 still shows Phase 1's
- * raw JSON without writing anything, for a specific county that looks wrong.
+ *     npx tsx pull-hud-data.ts --state=WI --metro=Milwaukee
+ * and spot-check a few rows in payment_standards (including that different
+ * ZIPs in the same metro actually got different numbers, not just the
+ * phase-1 flat fallback, and that Phase 1's county-baseline ZIPs actually
+ * got written) before running the full national pull (drop --state/--metro
+ * entirely). --skip-phase1 tests just the Phase 2 scraper. DEBUG_SAMPLE=1
+ * still shows Phase 1's raw JSON without writing anything, for a specific
+ * county that looks wrong.
  * ============================================================================
  */
 
@@ -89,11 +93,9 @@ function requireEnv(name: string): string {
 const HUD_API_TOKEN = requireEnv("HUD_API_TOKEN");
 const SUPABASE_URL = requireEnv("SUPABASE_URL");
 const SUPABASE_SERVICE_ROLE_KEY = requireEnv("SUPABASE_SERVICE_ROLE_KEY");
-// Optional, not required: only Phase 1 (flat county baseline) needs this —
-// Phase 2 (the metro SAFMR scraper) doesn't touch it at all. Missing it
-// just skips Phase 1 with a warning, so a scraper-only test run doesn't
-// need to track down the crosswalk file first.
-const ZIP_COUNTY_CROSSWALK_PATH = process.env.ZIP_COUNTY_CROSSWALK_PATH || "";
+// Phase 1 (flat county baseline) can be skipped for a faster Phase-2-only
+// test run, e.g. `npx tsx pull-hud-data.ts --skip-phase1 --metro=Milwaukee`.
+const SKIP_PHASE1 = process.argv.includes("--skip-phase1");
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
@@ -101,36 +103,53 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 //
 // HUD only returns one FMR per COUNTY for non-SAFMR areas — every ZIP in
 // that county shares the same number, so we need a ZIP-to-county map to
-// expand "this county costs $X" into "these 40 ZIPs cost $X". Download
-// HUD's own crosswalk file from:
-//   https://www.huduser.gov/portal/datasets/usps_crosswalk.html
-// (the "ZIP-COUNTY" file). Column names vary by release, so this looks for
-// header columns containing "zip" and "county" case-insensitively — verify
-// against the actual downloaded file if this doesn't find the right ones.
+// expand "this county costs $X" into "these 40 ZIPs cost $X". Pulled live
+// from HUD's own USPS ZIP-county crosswalk API (same account/token as the
+// FMR API — a separate base URL, not a downloaded file) rather than a
+// static file that would need re-downloading quarterly:
+//   https://www.huduser.gov/portal/dataset/uspszip-api.html
+//
+// SPEC FLAG: the documented response shape is inconsistent between the doc
+// page's field table and its own example JSON (nested under "data" one way
+// for a single-ZIP query, described flatter for type/query=All) — parsing
+// below is written defensively (tries a few likely field names) but has
+// NOT been verified against a real query=All response. Test with a single
+// state first (type=2&query=WI) and sanity-check the shape before trusting
+// a full Phase 1 run.
+//
+// Also non-obvious: the crosswalk API returns standard 5-digit Census
+// county GEOIDs (e.g. "55079" for Milwaukee County, WI), but HUD's FMR API
+// (listCounties()) uses its own 10-digit county entity-id format instead
+// ("5507999999" — verified live, see header comment). The pattern is
+// <5-digit county GEOID> + "99999", so keys are converted to that format
+// here specifically so countyToZips.get(county.fips_code) — using
+// fips_code straight from listCounties() — matches without needing to
+// touch Phase 1's loop at all.
 
-function loadCrosswalk(path: string): Map<string, string[]> {
-  const text = readFileSync(path, "utf8");
-  const lines = text.split(/\r?\n/).filter(Boolean);
-  if (!lines.length) throw new Error(`Crosswalk file is empty: ${path}`);
+const USPS_CROSSWALK_API_BASE = "https://www.huduser.gov/hudapi/public/usps";
 
-  const header = lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, ""));
-  const zipIdx = header.findIndex((h) => /zip/i.test(h));
-  const countyIdx = header.findIndex((h) => /county/i.test(h));
-  if (zipIdx === -1 || countyIdx === -1) {
-    throw new Error(
-      `Couldn't find ZIP/county columns in crosswalk header: ${header.join(", ")}. ` +
-      `Update the column-matching regex in loadCrosswalk() to match this file's actual headers.`
-    );
+async function fetchZipCountyCrosswalk(): Promise<Map<string, string[]>> {
+  const res = await fetch(`${USPS_CROSSWALK_API_BASE}?type=2&query=All`, {
+    headers: { Authorization: `Bearer ${HUD_API_TOKEN}` }
+  });
+  if (!res.ok) {
+    throw new Error(`USPS crosswalk API -> ${res.status} ${res.statusText}`);
+  }
+  const data = await res.json();
+  // Defensive unwrap — try the documented shapes in order.
+  const results: any[] = data?.data?.results ?? data?.data?.[0]?.results ?? data?.results ?? [];
+  if (!results.length) {
+    throw new Error(`USPS crosswalk API returned no results — response shape may not match what fetchZipCountyCrosswalk() expects: ${JSON.stringify(data).slice(0, 500)}`);
   }
 
   const countyToZips = new Map<string, string[]>();
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
-    const zip = cols[zipIdx];
-    const countyFips = cols[countyIdx];
-    if (!zip || !countyFips) continue;
-    if (!countyToZips.has(countyFips)) countyToZips.set(countyFips, []);
-    const zips = countyToZips.get(countyFips)!;
+  for (const row of results) {
+    const zip: string | undefined = row.zip ?? row.ZIP;
+    const countyGeoid: string | undefined = row.county ?? row.geoid ?? row.COUNTY;
+    if (!zip || !countyGeoid) continue;
+    const hudEntityId = `${countyGeoid}99999`;
+    if (!countyToZips.has(hudEntityId)) countyToZips.set(hudEntityId, []);
+    const zips = countyToZips.get(hudEntityId)!;
     if (!zips.includes(zip)) zips.push(zip);
   }
   return countyToZips;
@@ -138,10 +157,26 @@ function loadCrosswalk(path: string): Map<string, string[]> {
 
 // ---- HUD API ----
 
-async function hudFetch(path: string): Promise<any> {
+const MAX_RETRY_ATTEMPTS = 4;
+const RETRY_BASE_DELAY_MS = 2000; // doubles per attempt: 2s, 4s, 8s, 16s
+
+// Retries on 429 (verified live against Wisconsin's county loop — 300ms
+// between requests wasn't enough for sustained load on /data/{fips};
+// 11 of 72 counties failed with 429 before this existed). Respects
+// Retry-After when HUD sends one, otherwise falls back to exponential
+// backoff. Every caller (listStates, listCounties, isMandatorySafmr) goes
+// through this, so the fix applies everywhere at once.
+async function hudFetch(path: string, attempt = 1): Promise<any> {
   const res = await fetch(`${HUD_API_BASE}${path}`, {
     headers: { Authorization: `Bearer ${HUD_API_TOKEN}` }
   });
+  if (res.status === 429 && attempt <= MAX_RETRY_ATTEMPTS) {
+    const retryAfterHeader = res.headers.get("Retry-After");
+    const waitMs = retryAfterHeader ? Number(retryAfterHeader) * 1000 : RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
+    console.warn(`HUD API ${path} -> 429, retrying in ${waitMs}ms (attempt ${attempt}/${MAX_RETRY_ATTEMPTS})`);
+    await sleep(waitMs);
+    return hudFetch(path, attempt + 1);
+  }
   if (!res.ok) {
     throw new Error(`HUD API ${path} -> ${res.status} ${res.statusText}`);
   }
@@ -351,10 +386,10 @@ async function main() {
   }> = [];
 
   // ---- Phase 1: flat county-wide baseline (JSON API) ----
-  if (!ZIP_COUNTY_CROSSWALK_PATH) {
-    console.log("No ZIP_COUNTY_CROSSWALK_PATH set — skipping Phase 1 (flat county baseline). Only Phase 2 (metro SAFMR scraper) will run.");
+  if (SKIP_PHASE1) {
+    console.log("--skip-phase1 set — skipping Phase 1 (flat county baseline). Only Phase 2 (metro SAFMR scraper) will run.");
   } else {
-  const countyToZips = loadCrosswalk(ZIP_COUNTY_CROSSWALK_PATH);
+  const countyToZips = await fetchZipCountyCrosswalk();
   console.log(`Loaded crosswalk: ${countyToZips.size} counties`);
 
   let states = await listStates();
