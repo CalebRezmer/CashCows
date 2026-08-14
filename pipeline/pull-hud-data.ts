@@ -25,24 +25,23 @@
  * cases. isMandatorySafmr() checked against both too (smallarea_status
  * "1" for Chicago's county fips, absent for Milwaukee's).
  *
- * NOT yet verified for either phase: a full run against many
- * counties/metros back-to-back (rate-limit behavior under sustained load,
- * whether every state/metro follows the same shape or has its own
- * quirks), and the Supabase upsert path end-to-end (no project existed
- * yet when this was written). Also NOT yet verified: fetchZipCountyCrosswalk()'s
- * parsing of the USPS crosswalk API's query=All response — written from
- * docs whose own field table and example JSON disagree with each other,
- * see the SPEC FLAG comment above that function. Before trusting a full
- * national run, do a small one first:
- *   HUD_API_TOKEN=... SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
- *     npx tsx pull-hud-data.ts --state=WI --metro=Milwaukee
- * and spot-check a few rows in payment_standards (including that different
- * ZIPs in the same metro actually got different numbers, not just the
- * phase-1 flat fallback, and that Phase 1's county-baseline ZIPs actually
- * got written) before running the full national pull (drop --state/--metro
- * entirely). --skip-phase1 tests just the Phase 2 scraper. DEBUG_SAMPLE=1
- * still shows Phase 1's raw JSON without writing anything, for a specific
- * county that looks wrong.
+ * PHASE 1 IS OFF BY DEFAULT (--enable-phase1 to opt in). Verified live: it
+ * unconditionally upserts a flat county-wide FMR row over whatever's
+ * already at that (zip, beds, year) key — including real SAFMR data Phase 2
+ * already wrote in a prior run. A full national run silently downgraded
+ * already-good Chicago-area data mid-run before this was caught (Phase 1
+ * processes states in ~FIPS order, reaching Illinois before the problem was
+ * noticed). Needs a fix — check for and preserve an existing better-sourced
+ * row instead of blindly overwriting it — before this should run by default
+ * again, let alone on the automatic annual cron. Phase 2 (metro SAFMR
+ * scraper) has run cleanly to completion multiple times and has no such
+ * issue; it's the one safe to run unattended.
+ *
+ * fetchZipCountyCrosswalk()'s parsing of the USPS crosswalk API's query=All
+ * response is separately unverified against the documented shape (the docs'
+ * own field table and example JSON disagree with each other) — it did
+ * return a plausible county count (3,233) live, but hasn't been checked
+ * row-by-row.
  * ============================================================================
  */
 
@@ -93,9 +92,16 @@ function requireEnv(name: string): string {
 const HUD_API_TOKEN = requireEnv("HUD_API_TOKEN");
 const SUPABASE_URL = requireEnv("SUPABASE_URL");
 const SUPABASE_SERVICE_ROLE_KEY = requireEnv("SUPABASE_SERVICE_ROLE_KEY");
-// Phase 1 (flat county baseline) can be skipped for a faster Phase-2-only
-// test run, e.g. `npx tsx pull-hud-data.ts --skip-phase1 --metro=Milwaukee`.
-const SKIP_PHASE1 = process.argv.includes("--skip-phase1");
+// Phase 1 (flat county baseline) is opt-IN, not opt-out: it unconditionally
+// upserts a flat FMR row over whatever's already at that (zip, beds, year)
+// key, including real SAFMR data Phase 2 already wrote in a prior run —
+// verified live, it silently downgraded already-good metro data mid-run
+// (Illinois/Chicago) before this was caught. Until Phase 1 is fixed to
+// check for and preserve better existing data instead of blindly
+// overwriting it, it should never run by default — pass --enable-phase1
+// to opt in deliberately, e.g.
+// `npx tsx pull-hud-data.ts --enable-phase1 --state=WI`.
+const ENABLE_PHASE1 = process.argv.includes("--enable-phase1");
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
@@ -393,8 +399,8 @@ async function main() {
   }> = [];
 
   // ---- Phase 1: flat county-wide baseline (JSON API) ----
-  if (SKIP_PHASE1) {
-    console.log("--skip-phase1 set — skipping Phase 1 (flat county baseline). Only Phase 2 (metro SAFMR scraper) will run.");
+  if (!ENABLE_PHASE1) {
+    console.log("Phase 1 (flat county baseline) is off by default — pass --enable-phase1 to opt in. Only Phase 2 (metro SAFMR scraper) will run.");
   } else {
   const countyToZips = await fetchZipCountyCrosswalk();
   console.log(`Loaded crosswalk: ${countyToZips.size} counties`);

@@ -16,8 +16,8 @@ on:
         description: "Optional: limit Phase 2 (SAFMR scraper) to metros whose name contains this, e.g. Milwaukee"
         required: false
         default: ""
-      skip_phase1:
-        description: "Skip Phase 1 (flat county baseline) for a faster Phase-2-only test run"
+      enable_phase1:
+        description: "DANGEROUS, off by default: Phase 1 (flat county baseline) currently overwrites Phase 2's good SAFMR data on conflict. Only enable once that's fixed."
         required: false
         type: boolean
         default: false
@@ -50,5 +50,5 @@ jobs:
           ARGS=""
           if [ -n "${{ github.event.inputs.state }}" ]; then ARGS="$ARGS --state=${{ github.event.inputs.state }}"; fi
           if [ -n "${{ github.event.inputs.metro }}" ]; then ARGS="$ARGS --metro=${{ github.event.inputs.metro }}"; fi
-          if [ "${{ github.event.inputs.skip_phase1 }}" = "true" ]; then ARGS="$ARGS --skip-phase1"; fi
+          if [ "${{ github.event.inputs.enable_phase1 }}" = "true" ]; then ARGS="$ARGS --enable-phase1"; fi
           npx tsx pull-hud-data.ts $ARGS
