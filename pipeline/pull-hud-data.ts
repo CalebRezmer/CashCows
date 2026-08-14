@@ -434,14 +434,14 @@ async function main() {
 
       // Flush periodically so one crash doesn't lose the whole run.
       if (rowBuffer.length >= 500) {
-        await flush(rowBuffer);
+        errors += await flush(rowBuffer);
       }
 
       await sleep(REQUEST_DELAY_MS);
     }
   }
 
-  await flush(rowBuffer);
+  errors += await flush(rowBuffer);
   console.log(`Phase 1 (county baseline) done. Counties processed: ${countiesProcessed}, ZIPs written: ${zipsWritten}, errors: ${errors}`);
   }
 
@@ -493,11 +493,11 @@ async function main() {
     }
 
     metrosProcessed++;
-    if (rowBuffer.length >= 500) await flush(rowBuffer);
+    if (rowBuffer.length >= 500) metroErrors += await flush(rowBuffer);
     await sleep(REQUEST_DELAY_MS);
   }
 
-  await flush(rowBuffer);
+  metroErrors += await flush(rowBuffer);
 
   console.log(
     `\nDone. Phase 1: ${countiesProcessed} counties, ${zipsWritten} ZIPs, ${errors} errors. ` +
@@ -506,15 +506,32 @@ async function main() {
   if (errors > 0 || metroErrors > 0) process.exitCode = 1;
 }
 
-async function flush(buffer: Array<any>) {
-  if (!buffer.length) return;
-  const batch = buffer.splice(0, buffer.length);
+// Returns the number of rows that failed to write, so callers can fold it
+// into their own error counts — silently swallowing a write failure here
+// once let a run report "0 errors" while thousands of rows never made it
+// into Supabase.
+async function flush(buffer: Array<any>): Promise<number> {
+  if (!buffer.length) return 0;
+  const raw = buffer.splice(0, buffer.length);
+
+  // A single upsert command can't apply ON CONFLICT DO UPDATE to the same
+  // target row twice, so if the same (zip, beds, year) shows up more than
+  // once in this batch — e.g. a ZIP that legitimately appears in more than
+  // one scraped metro area, near an HUD metro-boundary overlap — Postgres
+  // rejects the WHOLE batch, not just the duplicate. Dedupe first, keeping
+  // whichever value was seen last.
+  const dedupMap = new Map<string, any>();
+  for (const row of raw) dedupMap.set(`${row.zip_code}|${row.bedroom_size}|${row.fiscal_year}`, row);
+  const batch = Array.from(dedupMap.values());
+
   const { error } = await supabase
     .from("payment_standards")
     .upsert(batch, { onConflict: "zip_code,bedroom_size,fiscal_year" });
   if (error) {
     console.error(`Supabase upsert failed for a batch of ${batch.length} rows:`, error);
+    return batch.length;
   }
+  return 0;
 }
 
 main().catch((err) => {

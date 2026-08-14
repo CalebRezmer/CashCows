@@ -3,9 +3,13 @@
 -- with JSON body {"p_zip": "53202", "p_beds": 2}). No separate API server
 -- needed for the MVP — this is the whole "API layer" from the spec.
 --
--- Lookup order: pha_overrides (most recent effective_date) -> payment_standards
--- (most recent fiscal_year) -> empty result set (extension treats as "no
--- data available" and falls back to its bundled table).
+-- Lookup order: pha_overrides (most recent effective_date) -> payment_standards,
+-- itself prioritized hud_safmr_mandatory > hud_safmr_advisory > hud_fmr_county
+-- (real per-ZIP data before the flat county-wide fallback), most recent
+-- fiscal_year as the tiebreaker within a tier -> empty result set (extension
+-- treats as "no data available"; see paymentStandardApi.js/data.js for what
+-- it does with that — should NOT silently substitute an unrelated ZIP's
+-- local table, that was the whole bug this replaced).
 create or replace function get_payment_standard(p_zip text, p_beds smallint)
 returns table (
   payment_standard integer,
@@ -28,7 +32,14 @@ as $$
     select payment_standard, source, null::text as pha_name, fiscal_year
     from payment_standards
     where zip_code = p_zip and bedroom_size = p_beds
-    order by fiscal_year desc
+    order by
+      case source
+        when 'hud_safmr_mandatory' then 1
+        when 'hud_safmr_advisory'  then 2
+        when 'hud_fmr_county'      then 3
+        else 4
+      end,
+      fiscal_year desc
     limit 1
   )
   select * from override
