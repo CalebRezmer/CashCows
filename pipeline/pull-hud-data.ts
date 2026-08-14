@@ -171,8 +171,15 @@ async function hudFetch(path: string, attempt = 1): Promise<any> {
     headers: { Authorization: `Bearer ${HUD_API_TOKEN}` }
   });
   if (res.status === 429 && attempt <= MAX_RETRY_ATTEMPTS) {
-    const retryAfterHeader = res.headers.get("Retry-After");
-    const waitMs = retryAfterHeader ? Number(retryAfterHeader) * 1000 : RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
+    // Verified live: under sustained load HUD sends "Retry-After: 0" rather
+    // than omitting the header — the string "0" is truthy in JS, so a naive
+    // `retryAfterHeader ? ... : ...` check trusted it and retried instantly
+    // with zero backoff, which just fed straight back into another 429
+    // (near-wall-to-wall 429s across a whole state, not the occasional
+    // one this was designed for). Only trust a Retry-After that's actually
+    // a positive number; anything else falls back to real backoff.
+    const retryAfterHeader = Number(res.headers.get("Retry-After"));
+    const waitMs = retryAfterHeader > 0 ? retryAfterHeader * 1000 : RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
     console.warn(`HUD API ${path} -> 429, retrying in ${waitMs}ms (attempt ${attempt}/${MAX_RETRY_ATTEMPTS})`);
     await sleep(waitMs);
     return hudFetch(path, attempt + 1);
