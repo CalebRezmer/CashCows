@@ -80,6 +80,41 @@ CashCows.adapter = (() => {
     return m ? num(m[0]) / 12 : null;
   }
 
+  // Sellers marketing a listing with an existing Section 8 tenant often
+  // state the real current rent right in the description — real lease
+  // data, more trustworthy than either the SAFMR estimate or the
+  // Zestimate. Two anchors required, not one:
+  //  1. "Section 8" (or voucher/HAP) mentioned anywhere — a fast gate;
+  //     if absent, don't even look for a dollar figure. Without this,
+  //     "$X/month" is far too common for HOA fees, insurance, or an
+  //     estimated mortgage payment to trust as the actual rent.
+  //  2. A real tenancy verb (rent/lease/pay/collect/renew/currently)
+  //     within ~40 characters of a dollar figure that's itself within
+  //     ~15 characters of a monthly-unit word (/mo, per month, monthly,
+  //     etc.) — pairing two anchors close together cuts a lot of the
+  //     false-positive risk either one alone can't.
+  // A plausible-value range ($200-$10,000) filters obvious non-rent
+  // numbers (a purchase price, a year) without needing to guess a digit
+  // count — verified live against two real, differently-worded listings:
+  // "Current Section 8 lease runs through 3/1/27 at $800/month" and
+  // "Currently renewed with section 8 for 2100/mo" (no "$" at all).
+  // If more than one distinct figure matches, abstain — same
+  // don't-guess-when-ambiguous principle as the map-badge matching.
+  function getDescriptionRent() {
+    const el = document.querySelector('[data-testid="description"]');
+    if (!el) return null;
+    const text = el.textContent;
+    if (!/section\s*8|housing\s*choice\s*voucher|\bhap\b/i.test(text)) return null;
+
+    const pattern = /(?:rent(?:ed|ing)?|leas(?:e|ed|ing)|pay(?:s|ing)?|collect(?:ing|s)?|renewed|currently)[^.]{0,40}?\$?\s*([\d,]{3,6})\s*(?:\/|per\s+|a\s+|each\s+)?\s*mo(?:nth)?(?:ly)?\b/gi;
+    const values = [...text.matchAll(pattern)]
+      .map((m) => num(m[1]))
+      .filter((v) => v != null && v >= 200 && v <= 10000);
+
+    const unique = [...new Set(values)];
+    return unique.length === 1 ? unique[0] : null;
+  }
+
   function getDetail() {
     const priceEl = document.querySelector('[data-testid="price"], [data-test="property-price"], span[class*="Price"]');
     const rentEl = document.querySelector('[data-testid="rent-zestimate"]');
@@ -93,7 +128,8 @@ CashCows.adapter = (() => {
       zip: loc.zip,
       state: loc.state,
       rentZestimate: num(rentEl?.textContent),
-      taxesMonthly: getTaxesMonthly()
+      taxesMonthly: getTaxesMonthly(),
+      descriptionRent: getDescriptionRent()
     };
 
     if (!data.price || data.beds == null || !data.zip || data.rentZestimate == null) {

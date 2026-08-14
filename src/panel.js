@@ -102,13 +102,19 @@ CashCows.panel = (() => {
       return;
     }
 
-    // "auto" resolves to whichever figure is actually lower (matching the
-    // engine's own default), so the checkbox next to it shows pre-checked
-    // without the user having to touch anything.
+    // "auto" prefers a real rent mentioned in the listing's own description
+    // (an actual lease, more trustworthy than either modeled figure) when
+    // one was found; otherwise falls back to whichever of the two modeled
+    // figures is actually lower (matching the engine's own default). Either
+    // way the checkbox next to the resolved pick shows pre-checked without
+    // the user having to touch anything.
     const effectiveMode = rentMode === "auto"
-      ? (auto.marketRent == null || auto.ceiling <= auto.marketRent ? "ceiling" : "market")
+      ? (data.descriptionRent != null ? "description"
+         : (auto.marketRent == null || auto.ceiling <= auto.marketRent ? "ceiling" : "market"))
       : rentMode;
-    const rentOverride = effectiveMode === "ceiling" ? auto.ceiling : auto.marketRent;
+    const rentOverride = effectiveMode === "description" ? data.descriptionRent
+      : effectiveMode === "ceiling" ? auto.ceiling
+      : auto.marketRent;
 
     const result = CashCows.engine.cashflow({
       price: data.price, zip: data.zip, state: data.state, br: data.beds ?? 3,
@@ -129,7 +135,9 @@ CashCows.panel = (() => {
         ? `Section 8 Rent Exceeds Market Rent by ${usd(diff)}`
         : `Market Rent Exceeds Section 8 Rent by ${usd(-diff)}`;
     }
-    if (R.verdict === "VOUCHER TRAP" || R.verdict === "CONVERGED") {
+    if (effectiveMode === "description") {
+      summaryBullet2 = "Using Rent Mentioned In The Listing Description";
+    } else if (R.verdict === "VOUCHER TRAP" || R.verdict === "CONVERGED") {
       const lowerLabel = R.rent === R.ceiling ? "Section 8 Rent" : "Market Rent";
       summaryBullet2 = `Using ${lowerLabel} (Lower) as the Conservative Estimate`;
     }
@@ -156,6 +164,11 @@ CashCows.panel = (() => {
         <div class="section">Rent Comp</div>
         <div class="row"><span>SAFMR <span class="muted">(Payment Standard)</span></span>
           <span>${usd(R.standard)}</span></div>
+        ${data.descriptionRent != null ? `
+        <div class="row"><span>
+            <input type="radio" class="rentPick" name="rentPick" data-mode="description"${effectiveMode === "description" ? " checked" : ""}>
+            Current Rent <span class="muted">(From Description)</span></span>
+          <span>${usd(data.descriptionRent)}</span></div>` : ""}
         <div class="row"><span>
             <input type="radio" class="rentPick" name="rentPick" data-mode="ceiling"${effectiveMode === "ceiling" ? " checked" : ""}>
             Section 8 Rent <span class="muted">(Estimated)</span></span>
@@ -164,7 +177,7 @@ CashCows.panel = (() => {
             <input type="radio" class="rentPick" name="rentPick" data-mode="market"${auto.marketRent == null ? " disabled" : ""}${effectiveMode === "market" ? " checked" : ""}>
             Market Rent <span class="muted">(Zestimate)</span></span>
           <span>${R.marketRent ? usd(R.marketRent) : "n/a"}</span></div>
-        <div class="row rent"><span>Rent Used <span class="muted">(Worst-Case by Default)</span></span><span>${usd(R.rent)}</span></div>
+        <div class="row rent"><span>Rent Used <span class="muted">(${effectiveMode === "description" ? "Actual, From Description" : "Worst-Case by Default"})</span></span><span>${usd(R.rent)}</span></div>
 
         <div class="section">Expenses</div>
         <div class="row"><span>Mortgage <span class="muted">(25% Down, 7.25%)</span></span>
