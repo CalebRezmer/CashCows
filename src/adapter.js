@@ -51,9 +51,9 @@ CashCows.adapter = (() => {
     return null;
   }
 
-  function zipFromText(text) {
+  function locationFromText(text) {
     const m = (text || "").match(/\b([A-Z]{2})\s+(\d{5})\b/);
-    return m ? m[2] : null;
+    return m ? { state: m[1], zip: m[2] } : { state: null, zip: null };
   }
 
   // ---- Detail page ----
@@ -84,11 +84,14 @@ CashCows.adapter = (() => {
     const priceEl = document.querySelector('[data-testid="price"], [data-test="property-price"], span[class*="Price"]');
     const rentEl = document.querySelector('[data-testid="rent-zestimate"]');
     const bodyBedsMatch = document.body.innerText.match(/(\d+)\s*bed/i);
+    const titleLoc = locationFromText(document.title);
+    const loc = titleLoc.zip ? titleLoc : locationFromText(document.body.innerText.slice(0, 4000));
 
     const data = {
       price: num(priceEl?.textContent),
       beds: getBedsFromFacts() ?? (bodyBedsMatch ? Number(bodyBedsMatch[1]) : null),
-      zip: zipFromText(document.title) || zipFromText(document.body.innerText.slice(0, 4000)),
+      zip: loc.zip,
+      state: loc.state,
       rentZestimate: num(rentEl?.textContent),
       taxesMonthly: getTaxesMonthly()
     };
@@ -100,6 +103,7 @@ CashCows.adapter = (() => {
         data.price = data.price || num(j.price?.value ?? j.price ?? j.listPrice);
         data.beds = data.beds ?? num(j.bedrooms ?? j.beds);
         data.zip = data.zip || addr.zipcode || addr.postalCode || null;
+        data.state = data.state || addr.state || null;
         data.rentZestimate = data.rentZestimate ?? num(j.rentZestimate ?? j.rentZestimateValue);
       }
     }
@@ -128,7 +132,7 @@ CashCows.adapter = (() => {
       const zip = hi.zipcode || null;
       if (!price || !zip) return null;
       return {
-        el, price, zip,
+        el, price, zip, state: hi.state || null,
         beds: hi.bedrooms != null ? Number(hi.bedrooms) : null,
         rentZestimate: num(hi.rentZestimate),
         lat: typeof hi.latitude === "number" ? hi.latitude : null,
@@ -144,9 +148,9 @@ CashCows.adapter = (() => {
     const priceEl = el.querySelector('[data-testid="property-card-price"], [data-test="property-card-price"], span[class*="Price"]');
     const bedsMatch = text.match(/(\d+)\s*bd/i);
     const price = num(priceEl?.textContent) ?? num((text.match(/\$[\d,]+/) || [])[0]);
-    const zip = zipFromText(text);
-    if (!price || !zip) return null;
-    return { el, price, zip, beds: bedsMatch ? Number(bedsMatch[1]) : null, rentZestimate: null, lat: null, lng: null };
+    const loc = locationFromText(text);
+    if (!price || !loc.zip) return null;
+    return { el, price, zip: loc.zip, state: loc.state, beds: bedsMatch ? Number(bedsMatch[1]) : null, rentZestimate: null, lat: null, lng: null };
   }
 
   function getCards() {

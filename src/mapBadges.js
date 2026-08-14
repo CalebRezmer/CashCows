@@ -12,13 +12,7 @@ window.CashCows = window.CashCows || {};
 
 CashCows.mapBadges = (() => {
   const PRICE_TOLERANCE = 1000;  // covers Zillow's ~$1K pill rounding
-
-  function badgeColor(cf) {
-    if (cf >= 200) return "#2E7D46";
-    if (cf >= 0)   return "#7BA05B";
-    if (cf >= -150) return "#C08A1E";
-    return "#C4453C";
-  }
+  const badgeColor = CashCows.engine.cashflowColor;
 
   // Ambiguity isn't "cards with the identical price" — it's "cards and pins
   // that could plausibly refer to each other within price tolerance."
@@ -434,10 +428,14 @@ CashCows.mapBadges = (() => {
   function render(matches) {
     const seen = new Set();
     for (const { pin, card } of matches) {
-      seen.add(pin.el);
       const result = CashCows.engine.cashflow({
-        price: card.price, zip: card.zip, br: card.beds ?? 3, marketRent: null
+        price: card.price, zip: card.zip, state: card.state, br: card.beds ?? 3, marketRent: null
       });
+      // No Section 8 data for this ZIP at all — leave it unbadged (and not
+      // in `seen`, so the cleanup pass below strips any stale badge) rather
+      // than show a wrong number (was silently Milwaukee's here).
+      if (result.noData) continue;
+      seen.add(pin.el);
       const cf = result.cashflow;
       const value = `${cf < 0 ? "−" : "+"}$${Math.abs(cf).toLocaleString()}`;
       const style = badgeColor(cf);
@@ -478,15 +476,35 @@ CashCows.mapBadges = (() => {
     const mapEl = CashCows.adapter.getMapViewportEl();
     if (!mapEl) return null;
     if (getComputedStyle(mapEl).position === "static") mapEl.style.position = "relative";
+
+    // Wrapper stacks the count chip and the provisional-data note in a
+    // column so the note's height (which can wrap) never has to be
+    // hardcoded into a second absolute offset.
+    const wrap = document.createElement("div");
+    Object.assign(wrap.style, {
+      position: "absolute", top: "8px", left: "8px", zIndex: 20,
+      display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px"
+    });
+
     chip = document.createElement("div");
     chip.className = "cashcows-map-chip";
     Object.assign(chip.style, {
-      position: "absolute", top: "8px", left: "8px", zIndex: 20,
       background: "#fff", border: "1px solid #D6DDD2", borderRadius: "999px",
       padding: "5px 10px", font: "600 12px/1.3 -apple-system, 'Segoe UI', Roboto, sans-serif",
-      color: "#1B2A1F", boxShadow: "0 1px 4px rgba(0,0,0,.15)"
+      color: "#1B2A1F", boxShadow: "0 1px 4px rgba(0,0,0,.15)", whiteSpace: "nowrap"
     });
-    mapEl.appendChild(chip);
+    wrap.appendChild(chip);
+
+    const note = document.createElement("div");
+    note.textContent = "Map based on provisional data - click property for refined estimate";
+    Object.assign(note.style, {
+      background: "#fff", border: "1px solid #D6DDD2", borderRadius: "999px",
+      padding: "5px 10px", font: "600 12px/1.3 -apple-system, 'Segoe UI', Roboto, sans-serif",
+      color: "#6B7280", boxShadow: "0 1px 4px rgba(0,0,0,.15)", whiteSpace: "nowrap"
+    });
+    wrap.appendChild(note);
+
+    mapEl.appendChild(wrap);
     return chip;
   }
 

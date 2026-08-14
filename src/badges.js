@@ -2,12 +2,7 @@
 window.CashCows = window.CashCows || {};
 
 CashCows.badges = (() => {
-  function badgeColor(cf) {
-    if (cf >= 200) return "#2E7D46";
-    if (cf >= 0)   return "#7BA05B";
-    if (cf >= -150) return "#C08A1E";
-    return "#C4453C";
-  }
+  const badgeColor = CashCows.engine.cashflowColor;
 
   // Find the actual price text node by its known value rather than guessing
   // a class name — we already trust card.price (parsed from Zillow's own
@@ -34,8 +29,11 @@ CashCows.badges = (() => {
       if (!priceEl) continue;
 
       const result = CashCows.engine.cashflow({
-        price: card.price, zip: card.zip, br: card.beds ?? 3, marketRent: null
+        price: card.price, zip: card.zip, state: card.state, br: card.beds ?? 3, marketRent: null
       });
+      // No Section 8 data for this ZIP at all — no badge is more honest
+      // than a wrong one (was silently showing Milwaukee's numbers here).
+      if (result.noData) continue;
       const cf = result.cashflow;
       const b = document.createElement("span");
       b.className = "cashcows-badge";
@@ -43,7 +41,8 @@ CashCows.badges = (() => {
       // flex containers can collapse whitespace-only text between flex
       // items to zero width, which is why "$205" and "est." ran together.
       b.innerHTML = `<span>🐄 ${cf < 0 ? "−" : "+"}$${Math.abs(cf).toLocaleString()}</span>` +
-        `<span style="opacity:.7;border-bottom:1px dotted rgba(255,255,255,.8);">est.</span>`;
+        `<span style="opacity:.7;border-bottom:1px dotted rgba(255,255,255,.8);" ` +
+        `title="Quick estimate using a state-average tax rate — open the listing for a refined number using its actual tax bill.">est.</span>`;
       Object.assign(b.style, {
         display: "inline-flex", alignItems: "center", gap: "5px", marginLeft: "8px", verticalAlign: "middle",
         background: badgeColor(cf), color: "#fff",

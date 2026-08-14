@@ -3,11 +3,17 @@ window.CashCows = window.CashCows || {};
 
 CashCows.panel = (() => {
   const VERDICT_STYLE = {
-    "CONVERGED":    { color: "#2E7D46", label: "Pencils on Section 8", cow: "🐄" },
-    "MARKET-BOUND": { color: "#C08A1E", label: "Market caps the rent", cow: "🐄" },
-    "VOUCHER TRAP": { color: "#2B6CB0", label: "Market beats voucher", cow: "🐄" },
-    "NO COMP":      { color: "#6B7280", label: "No comp — verify",     cow: "🐄" }
+    "CONVERGED":    { color: "#2E7D46", label: "Section 8 Covers Market Rent",     cow: "🐄" },
+    "MARKET-BOUND": { color: "#C08A1E", label: "Market Rent Below Section 8 Rent", cow: "🐄" },
+    "VOUCHER TRAP": { color: "#2B6CB0", label: "Market Rent Exceeds Section 8 Rent", cow: "🐄" },
+    "NO COMP":      { color: "#6B7280", label: "No Comp — Verify",                 cow: "🐄" }
   };
+
+  // Only one panel is ever live at a time (one detail page). Tracked here,
+  // not as a render() default, so the tax-upgrade re-render in inject()
+  // can preserve whatever the user picked instead of silently resetting
+  // it back to "auto".
+  let currentRentMode = "auto";
 
   const css = `
     :host { all: initial; }
@@ -19,39 +25,55 @@ CashCows.panel = (() => {
     }
     .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
     .cow { font-size: 22px; }
-    .verdict { font-weight: 700; font-size: 14px; }
-    .cf { margin-left: auto; font-weight: 800; font-size: 18px; }
     .row { display: flex; justify-content: space-between; padding: 2px 0; }
     .row.rent { border-top: 1px solid #EDF1EB; margin-top: 6px; padding-top: 6px; }
     .muted { color: #6B7280; }
-    .src { margin-top: 8px; font-size: 11px; color: #6B7280; }
-    .warn { margin-top: 6px; font-size: 12px; color: #7A5A12; background: #FBF4E4;
+    .section { font-size: 11px; font-weight: 800; text-transform: uppercase;
+               letter-spacing: .05em; color: #1B2A1F; margin: 12px 0 4px; }
+    .section:first-of-type { margin-top: 0; }
+    .figures { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .figures .section { margin-top: 0; font-size: 15px; display: flex; align-items: center; gap: 4px; height: 24px; }
+    .figures > div:last-child { text-align: right; }
+    .figures > div:last-child .section { justify-content: flex-end; }
+    .figureValue { font-size: 22px; font-weight: 800; }
+    .src { margin-top: 8px; padding-top: 8px; border-top: 1px solid #EDF1EB; font-size: 11px; color: #6B7280; }
+    .warn { margin-top: 6px; font-size: 12px; color: #6B7280; background: #F3F4F6;
             border-radius: 6px; padding: 6px 8px; }
+    .warn .warnHead { font-weight: 700; margin-bottom: 2px; }
+    .warnList { margin: 0; padding-left: 18px; }
+    .warnList li { font-weight: 700; }
     .manual { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
     .manual input { border: 1px solid #D6DDD2; border-radius: 6px; padding: 5px 7px; font: inherit; }
     .manual button { grid-column: span 2; background: #2E7D46; color: #fff; border: 0;
                      border-radius: 6px; padding: 7px; font: inherit; font-weight: 600; cursor: pointer; }
     .brand { font-weight: 800; letter-spacing: .02em; }
+    .rentPick { margin: 0 6px 0 0; vertical-align: middle; }
+    .rentPick:disabled { opacity: .4; }
   `;
 
   const fmt = (n) => (n < 0 ? "−$" : "+$") + Math.abs(Math.round(n)).toLocaleString();
   const usd = (n) => "$" + Math.round(n).toLocaleString();
+  const pct = (n) => `${Math.round(n * 100)}%`;
+  const pct1 = (n) => `${(n * 100).toFixed(1)}%`;
 
-  function render(host, data) {
+  // rentMode: "auto" (default, min(ceiling, market)) | "ceiling" | "market"
+  // — lets the user pick which rent figure actually drives the math,
+  // rather than trusting the automatic pick.
+  function render(host, data, rentMode = "auto") {
     const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
     if (!data.ok) {
       shadow.innerHTML = `<style>${css}</style>
         <div class="card">
           <div class="head"><span class="cow">🐄</span>
             <span class="brand">CashCows</span>
-            <span class="muted" style="margin-left:auto">couldn't read this listing</span></div>
-          <div class="muted">Enter the basics and I'll run the numbers anyway:</div>
+            <span class="muted" style="margin-left:auto">Couldn't Read This Listing</span></div>
+          <div class="muted">Enter The Basics And I'll Run The Numbers Anyway:</div>
           <div class="manual">
             <input id="p" placeholder="Price (e.g. 115000)" inputmode="numeric">
             <input id="z" placeholder="ZIP" inputmode="numeric" maxlength="5">
             <input id="b" placeholder="Beds" inputmode="numeric">
-            <input id="r" placeholder="Rent Zestimate (opt.)" inputmode="numeric">
-            <button id="go">Run the numbers</button>
+            <input id="r" placeholder="Rent Zestimate (Opt.)" inputmode="numeric">
+            <button id="go">Run The Numbers</button>
           </div>
         </div>`;
       shadow.getElementById("go").onclick = () => {
@@ -62,50 +84,146 @@ CashCows.panel = (() => {
       return;
     }
 
+    const auto = CashCows.engine.analyzeRent({ zip: data.zip, br: data.beds ?? 3, marketRent: data.rentZestimate });
+
+    // No Section 8 data at all for this ZIP — not yet pulled by the
+    // pipeline, and outside HACM's local coverage area. Say so plainly
+    // rather than silently substituting a different city's numbers (the
+    // bug this replaced, caught on a Gary, IN listing showing Milwaukee's
+    // payment standard as if it were real).
+    if (auto.verdict === "NO DATA") {
+      shadow.innerHTML = `<style>${css}</style>
+        <div class="card">
+          <div class="head"><span class="cow">🐄</span>
+            <span class="brand">CashCows</span>
+            <span class="muted" style="margin-left:auto">No Section 8 Data Yet</span></div>
+          <div class="muted">ZIP ${data.zip || "unknown"} isn't covered by the HUD pipeline yet, and it's outside Milwaukee's local coverage — no payment standard data to show. Left intentionally blank rather than guessing.</div>
+        </div>`;
+      return;
+    }
+
+    // "auto" resolves to whichever figure is actually lower (matching the
+    // engine's own default), so the checkbox next to it shows pre-checked
+    // without the user having to touch anything.
+    const effectiveMode = rentMode === "auto"
+      ? (auto.marketRent == null || auto.ceiling <= auto.marketRent ? "ceiling" : "market")
+      : rentMode;
+    const rentOverride = effectiveMode === "ceiling" ? auto.ceiling : auto.marketRent;
+
     const result = CashCows.engine.cashflow({
-      price: data.price, zip: data.zip, br: data.beds ?? 3,
-      marketRent: data.rentZestimate, actualTaxesMonthly: data.taxesMonthly
+      price: data.price, zip: data.zip, state: data.state, br: data.beds ?? 3,
+      marketRent: data.rentZestimate, actualTaxesMonthly: data.taxesMonthly, rentOverride
     });
     const v = VERDICT_STYLE[result.rent.verdict];
     const R = result.rent;
 
+    let summaryBullet = v.label;
+    let summaryBullet2 = null;
+    if (R.verdict === "VOUCHER TRAP") {
+      summaryBullet = `${v.label} by ${usd(Math.abs(R.marketRent - R.ceiling))}`;
+    } else if (R.verdict === "MARKET-BOUND") {
+      summaryBullet = `${v.label} by ${usd(Math.abs(R.ceiling - R.marketRent))}`;
+    } else if (R.verdict === "CONVERGED") {
+      const diff = R.ceiling - R.marketRent;
+      summaryBullet = diff >= 0
+        ? `Section 8 Rent Exceeds Market Rent by ${usd(diff)}`
+        : `Market Rent Exceeds Section 8 Rent by ${usd(-diff)}`;
+    }
+    if (R.verdict === "VOUCHER TRAP" || R.verdict === "CONVERGED") {
+      const lowerLabel = R.rent === R.ceiling ? "Section 8 Rent" : "Market Rent";
+      summaryBullet2 = `Using ${lowerLabel} (Lower) as the Conservative Estimate`;
+    }
+
     shadow.innerHTML = `<style>${css}</style>
       <div class="card">
-        <div class="head">
-          <span class="cow">${v.cow}</span>
-          <span class="verdict" style="color:${v.color}">${v.label}</span>
-          <span class="cf" style="color:${result.cashflow >= 0 ? "#2E7D46" : "#C4453C"}">
-            ${fmt(result.cashflow)}/mo</span>
+        <div class="figures">
+          <div>
+            <div class="section"><span style="font-size:1.4em">${v.cow}</span> Cashflow</div>
+            <div class="figureValue" style="color:${result.cashflow >= 0 ? "#2E7D46" : "#C4453C"}">${fmt(result.cashflow)}/mo</div>
+          </div>
+          <div>
+            <div class="section">Cash-On-Cash Return</div>
+            <div class="figureValue" style="color:${result.cashOnCash != null ? CashCows.engine.cashOnCashColor(result.cashOnCash) : "#1B2A1F"}">${result.cashOnCash != null ? pct1(result.cashOnCash) : "n/a"}</div>
+          </div>
         </div>
-        <div class="row"><span>Voucher ceiling <span class="muted">(standard − utilities)</span></span>
+        <div class="warn"><div class="warnHead" style="color:${v.color}">Summary:</div>
+          <ul class="warnList">
+            <li style="color:${v.color}">${summaryBullet}</li>
+            ${summaryBullet2 ? `<li style="color:${v.color}">${summaryBullet2}</li>` : ""}
+          </ul>
+        </div>
+
+        <div class="section">Rent Comp</div>
+        <div class="row"><span>SAFMR <span class="muted">(Payment Standard)</span></span>
+          <span>${usd(R.standard)}</span></div>
+        <div class="row"><span>
+            <input type="radio" class="rentPick" name="rentPick" data-mode="ceiling"${effectiveMode === "ceiling" ? " checked" : ""}>
+            Section 8 Rent <span class="muted">(Estimated)</span></span>
           <span>${usd(R.ceiling)}</span></div>
-        <div class="row"><span>Market comp <span class="muted">(Zestimate)</span></span>
+        <div class="row"><span>
+            <input type="radio" class="rentPick" name="rentPick" data-mode="market"${auto.marketRent == null ? " disabled" : ""}${effectiveMode === "market" ? " checked" : ""}>
+            Market Rent <span class="muted">(Zestimate)</span></span>
           <span>${R.marketRent ? usd(R.marketRent) : "n/a"}</span></div>
-        <div class="row rent"><span><b>Rent used</b></span><span><b>${usd(R.rent)}</b></span></div>
-        <div class="row"><span class="muted">Mortgage (25% down, 7.25%)</span>
-          <span class="muted">−${usd(result.lines.pi)}</span></div>
-        <div class="row"><span class="muted">Taxes + insurance${result.estimated ? " (est.)" : ""}</span>
-          <span class="muted">−${usd(result.lines.taxes + result.lines.insurance)}</span></div>
-        <div class="row"><span class="muted">Vacancy · maint · CapEx · mgmt · §8</span>
-          <span class="muted">−${usd(result.lines.operating)}</span></div>
-        <div class="warn">${R.note}</div>
-        <div class="src">${R.source} · Estimates only — verify comps, taxes, and condition before offering.</div>
+        <div class="row rent"><span>Rent Used <span class="muted">(Worst-Case by Default)</span></span><span>${usd(R.rent)}</span></div>
+
+        <div class="section">Expenses</div>
+        <div class="row"><span>Mortgage <span class="muted">(25% Down, 7.25%)</span></span>
+          <span>−${usd(result.lines.pi)}</span></div>
+        <div class="row"><span>Taxes <span class="muted">(${result.estimated ? "Est." : "Historical"})</span></span>
+          <span>−${usd(result.lines.taxes)}</span></div>
+        <div class="row"><span>Insurance</span>
+          <span>−${usd(result.lines.insurance)}</span></div>
+        <div class="row"><span>Vacancy · Maintenance <span class="muted">(${pct(CashCows.DATA.expenses.vacancyPct + CashCows.DATA.expenses.maintenancePct)})</span></span>
+          <span>−${usd(result.lines.vacancyMaint)}</span></div>
+        <div class="row"><span>Property Management <span class="muted">(${pct(CashCows.DATA.expenses.managementPct)})</span></span>
+          <span>−${usd(result.lines.management)}</span></div>
+        <div class="src">${R.source} · Estimates only — not financial advice. Cash-on-cash excludes any repair/rehab budget, which varies by condition — verify comps, taxes, and condition before offering.</div>
       </div>`;
+
+    shadow.querySelectorAll(".rentPick").forEach((cb) => {
+      cb.onchange = () => {
+        currentRentMode = cb.dataset.mode;
+        render(host, data, currentRentMode);
+      };
+    });
   }
 
   function inject() {
     if (document.getElementById("cashcows-host")) return;
+    currentRentMode = "auto"; // fresh listing — don't carry over the last one's selection
     const host = document.createElement("div");
     host.id = "cashcows-host";
-    // Try to sit near the price header; fall back to fixed position.
-    const anchor = document.querySelector('[data-testid="price"], h1');
+    // Address is an <h1> and renders after price in the DOM (verified
+    // against a saved detail page) — anchor there specifically so the card
+    // lands below both instead of wedging itself between them. Fall back
+    // to price, then to fixed position if neither is found.
+    const anchor = document.querySelector("h1") || document.querySelector('[data-testid="price"]');
     if (anchor && anchor.parentElement) {
       anchor.parentElement.insertAdjacentElement("afterend", host);
     } else {
       Object.assign(host.style, { position: "fixed", top: "90px", right: "16px", zIndex: 99999 });
       document.body.appendChild(host);
     }
-    render(host, CashCows.adapter.getDetail());
+    const data = CashCows.adapter.getDetail();
+    render(host, data);
+
+    // Real tax figures live in Zillow's payment-calculator widget, far
+    // below the fold — it can still be hydrating at this fixed post-
+    // navigation delay (verified: the element exists with real data once
+    // fully rendered, just not always yet). Watch for it and upgrade the
+    // panel off the WI-calibrated fallback rate once it lands, instead of
+    // leaving the estimate stuck.
+    if (data.ok && data.taxesMonthly == null) {
+      const observer = new MutationObserver(() => {
+        const fresh = CashCows.adapter.getDetail();
+        if (fresh.taxesMonthly != null) {
+          observer.disconnect();
+          render(host, fresh, currentRentMode);
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      setTimeout(() => observer.disconnect(), 8000);
+    }
   }
 
   return { inject };
