@@ -778,9 +778,9 @@ CashCows.mapBadges = (() => {
     const key = `${pinCount}|${matchedCount}`;
     if (chip.dataset.key === key) return;
     chip.dataset.key = key;
-    chip.textContent = matchedCount < pinCount
-      ? `🐄 ${matchedCount} of ${pinCount} analyzed — zoom-in, scroll, or click on properties to analyze cashflows`
-      : `🐄 ${matchedCount} of ${pinCount} analyzed`;
+    chip.innerHTML = matchedCount < pinCount
+      ? `${CashCows.logoImg(26)} ${matchedCount} of ${pinCount} analyzed — zoom-in, scroll, or click on properties to analyze cashflows`
+      : `${CashCows.logoImg(26)} ${matchedCount} of ${pinCount} analyzed`;
   }
 
   // matchPins() recomputes everything from scratch every cycle. With

@@ -67,7 +67,7 @@ CashCows.badges = (() => {
       // Two explicit elements + flex `gap`, not a whitespace text node —
       // flex containers can collapse whitespace-only text between flex
       // items to zero width, which is why "$205" and "est." ran together.
-      b.innerHTML = `<span>🐄 ${cf < 0 ? "−" : "+"}$${Math.abs(cf).toLocaleString()}</span>` +
+      b.innerHTML = `<span style="display:inline-flex;align-items:center;gap:4px;">${CashCows.logoImg(18)}${cf < 0 ? "−" : "+"}$${Math.abs(cf).toLocaleString()}</span>` +
         `<span style="opacity:.7;border-bottom:1px dotted rgba(255,255,255,.8);" ` +
         `title="Quick estimate using a state-average tax rate — open the listing for a refined number using its actual tax bill.">est.</span>`;
       Object.assign(b.style, {

@@ -3,10 +3,10 @@ window.CashCows = window.CashCows || {};
 
 CashCows.panel = (() => {
   const VERDICT_STYLE = {
-    "CONVERGED":    { color: "#2E7D46", label: "Section 8 Covers Market Rent",     cow: "🐄" },
-    "MARKET-BOUND": { color: "#C08A1E", label: "Market Rent Below Section 8 Rent", cow: "🐄" },
-    "VOUCHER TRAP": { color: "#2B6CB0", label: "Market Rent Exceeds Section 8 Rent", cow: "🐄" },
-    "NO COMP":      { color: "#6B7280", label: "No Comp — Verify",                 cow: "🐄" }
+    "CONVERGED":    { color: "#2E7D46", label: "Section 8 Covers Market Rent",     cow: CashCows.logoImg(26) },
+    "MARKET-BOUND": { color: "#C08A1E", label: "Market Rent Below Section 8 Rent", cow: CashCows.logoImg(26) },
+    "VOUCHER TRAP": { color: "#2B6CB0", label: "Market Rent Exceeds Section 8 Rent", cow: CashCows.logoImg(26) },
+    "NO COMP":      { color: "#6B7280", label: "No Comp — Verify",                 cow: CashCows.logoImg(26) }
   };
 
   // Only one panel is ever live at a time (one detail page). Tracked here,
@@ -24,7 +24,6 @@ CashCows.panel = (() => {
       box-shadow: 0 1px 4px rgba(27,42,31,.08); max-width: 420px;
     }
     .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 15px; }
-    .cow { font-size: 15px; }
     .head .brand { font-weight: 700; color: #6B7280; }
     .row { display: flex; justify-content: space-between; padding: 2px 0; }
     .row.rent { border-top: 1px solid #EDF1EB; margin-top: 6px; padding-top: 6px; }
@@ -74,7 +73,7 @@ CashCows.panel = (() => {
     if (!data.ok) {
       shadow.innerHTML = `<style>${css}</style>
         <div class="card">
-          <div class="head"><span class="cow">🐄</span>
+          <div class="head">${CashCows.logoImg(26)}
             <span class="brand">CashCows</span>
             <span class="muted" style="margin-left:auto">Couldn't Read This Listing</span></div>
           <div class="muted">Enter The Basics And I'll Run The Numbers Anyway:</div>
@@ -107,7 +106,7 @@ CashCows.panel = (() => {
     if (auto.verdict === "NO DATA" && settling) {
       shadow.innerHTML = `<style>${css}</style>
         <div class="card">
-          <div class="head"><span class="cow">🐄</span>
+          <div class="head">${CashCows.logoImg(26)}
             <span class="brand">CashCows</span>
             <span class="muted" style="margin-left:auto">Calculating...</span></div>
         </div>`;
@@ -117,7 +116,7 @@ CashCows.panel = (() => {
     if (auto.verdict === "NO DATA") {
       shadow.innerHTML = `<style>${css}</style>
         <div class="card">
-          <div class="head"><span class="cow">🐄</span>
+          <div class="head">${CashCows.logoImg(26)}
             <span class="brand">CashCows</span>
             <span class="muted" style="margin-left:auto">No Section 8 Data Yet</span></div>
           <div class="muted">ZIP ${data.zip || "unknown"} isn't covered by the HUD pipeline yet, and it's outside Milwaukee's local coverage — no payment standard data to show. Left intentionally blank rather than guessing.</div>
@@ -173,7 +172,7 @@ CashCows.panel = (() => {
       <div class="card">
         <div class="figures">
           <div>
-            <div class="section"><span style="font-size:1.4em">${v.cow}</span> Cashflow</div>
+            <div class="section">${v.cow} Cashflow</div>
             <div class="figureValue" style="color:${result.cashflow >= 0 ? "#2E7D46" : "#C4453C"}">${fmt(result.cashflow)}/mo</div>
           </div>
           <div>
