@@ -23,8 +23,9 @@ CashCows.panel = (() => {
       border-radius: 12px; padding: 14px 16px; margin: 12px 0;
       box-shadow: 0 1px 4px rgba(27,42,31,.08); max-width: 420px;
     }
-    .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-    .cow { font-size: 22px; }
+    .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 15px; }
+    .cow { font-size: 15px; }
+    .head .brand { font-weight: 700; color: #6B7280; }
     .row { display: flex; justify-content: space-between; padding: 2px 0; }
     .row.rent { border-top: 1px solid #EDF1EB; margin-top: 6px; padding-top: 6px; }
     .muted { color: #6B7280; }
@@ -54,12 +55,21 @@ CashCows.panel = (() => {
   const fmt = (n) => (n < 0 ? "−$" : "+$") + Math.abs(Math.round(n)).toLocaleString();
   const usd = (n) => "$" + Math.round(n).toLocaleString();
   const pct = (n) => `${Math.round(n * 100)}%`;
-  const pct1 = (n) => `${(n * 100).toFixed(1)}%`;
+  // toFixed doesn't clean up "negative zero" — a tiny negative cashflow
+  // that rounds to 0.0% still displays as "-0.0%", confusingly paired next
+  // to a plain "+$0/mo" (the dollar figure rounds to a clean integer 0
+  // first, so it never hits this). Strip the sign in that one case.
+  const pct1 = (n) => {
+    const v = (n * 100).toFixed(1);
+    return `${v === "-0.0" ? "0.0" : v}%`;
+  };
 
   // rentMode: "auto" (default, min(ceiling, market)) | "ceiling" | "market"
   // — lets the user pick which rent figure actually drives the math,
-  // rather than trusting the automatic pick.
-  function render(host, data, rentMode = "auto") {
+  // rather than trusting the automatic pick. settling=true means "don't
+  // commit to a definitive no-data message yet" — see the NO DATA branch
+  // below and inject()'s retry window.
+  function render(host, data, rentMode = "auto", settling = false) {
     const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
     if (!data.ok) {
       shadow.innerHTML = `<style>${css}</style>
@@ -86,11 +96,24 @@ CashCows.panel = (() => {
 
     const auto = CashCows.engine.analyzeRent({ zip: data.zip, br: data.beds ?? 3, marketRent: data.rentZestimate });
 
-    // No Section 8 data at all for this ZIP — not yet pulled by the
-    // pipeline, and outside HACM's local coverage area. Say so plainly
-    // rather than silently substituting a different city's numbers (the
-    // bug this replaced, caught on a Gary, IN listing showing Milwaukee's
-    // payment standard as if it were real).
+    // "No data" can mean two very different things: genuinely nothing for
+    // this ZIP, or just a cold cache on a fresh page load — the
+    // payment-standard lookup is synchronous and returns null immediately
+    // while it's still fetching in the background (see
+    // paymentStandardApi.js). Don't commit to the definitive message
+    // until inject()'s retry window has actually given it a fair chance;
+    // until then, say so's still settling instead of asserting an absence
+    // that might just be a loading race.
+    if (auto.verdict === "NO DATA" && settling) {
+      shadow.innerHTML = `<style>${css}</style>
+        <div class="card">
+          <div class="head"><span class="cow">🐄</span>
+            <span class="brand">CashCows</span>
+            <span class="muted" style="margin-left:auto">Calculating...</span></div>
+        </div>`;
+      return;
+    }
+
     if (auto.verdict === "NO DATA") {
       shadow.innerHTML = `<style>${css}</style>
         <div class="card">
@@ -134,10 +157,14 @@ CashCows.panel = (() => {
       summaryBullet = diff >= 0
         ? `Section 8 Rent Exceeds Market Rent by ${usd(diff)}`
         : `Market Rent Exceeds Section 8 Rent by ${usd(-diff)}`;
+    } else if (R.verdict === "NO COMP") {
+      summaryBullet = "Market Rent Not Found";
     }
     if (effectiveMode === "description") {
       summaryBullet2 = "Using Rent Mentioned In The Listing Description";
-    } else if (R.verdict === "VOUCHER TRAP" || R.verdict === "CONVERGED") {
+    } else if (R.verdict === "NO COMP") {
+      summaryBullet2 = "Using Section 8 Rent";
+    } else if (R.verdict === "VOUCHER TRAP" || R.verdict === "CONVERGED" || R.verdict === "MARKET-BOUND") {
       const lowerLabel = R.rent === R.ceiling ? "Section 8 Rent" : "Market Rent";
       summaryBullet2 = `Using ${lowerLabel} (Lower) as the Conservative Estimate`;
     }
@@ -218,24 +245,46 @@ CashCows.panel = (() => {
       document.body.appendChild(host);
     }
     const data = CashCows.adapter.getDetail();
-    render(host, data);
+    render(host, data, currentRentMode, true);
 
-    // Real tax figures live in Zillow's payment-calculator widget, far
-    // below the fold — it can still be hydrating at this fixed post-
-    // navigation delay (verified: the element exists with real data once
-    // fully rendered, just not always yet). Watch for it and upgrade the
-    // panel off the WI-calibrated fallback rate once it lands, instead of
-    // leaving the estimate stuck.
-    if (data.ok && data.taxesMonthly == null) {
+    // Detail-page hydration can still be catching up at this fixed
+    // post-navigation delay — originally only known to affect the tax
+    // widget (below the fold, verified: real data exists once it fully
+    // renders, just not always yet). Verified live it can ALSO affect the
+    // core price/zip/beds extraction itself under some navigation paths
+    // (e.g. refreshing while arriving from a Zillow "drawn boundary"
+    // search): the DOM-first read comes back empty, falls through to the
+    // embedded-JSON scan, and grabs a DIFFERENT listing's price than the
+    // one actually on screen (real example: showed $132,500 for a listing
+    // actually priced at $145,000). So this now re-reads and re-renders on
+    // ANY DOM change for the first 10s, debounced, converging to whatever
+    // the final settled state is — not just watching for tax specifically.
+    // Also polled on a plain interval, not just MutationObserver: a cold
+    // paymentStandardApi cache resolves via a background fetch with no
+    // associated DOM change, so the observer alone would never see it.
+    // settling stays true throughout so "NO DATA" renders as "Calculating..."
+    // rather than the definitive message while still inside the window.
+    if (data.ok) {
+      let debounceTimer = null;
       const observer = new MutationObserver(() => {
-        const fresh = CashCows.adapter.getDetail();
-        if (fresh.taxesMonthly != null) {
-          observer.disconnect();
-          render(host, fresh, currentRentMode);
-        }
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          render(host, CashCows.adapter.getDetail(), currentRentMode, true);
+        }, 400);
       });
       observer.observe(document.body, { childList: true, subtree: true });
-      setTimeout(() => observer.disconnect(), 8000);
+      const pollTimer = setInterval(() => {
+        render(host, CashCows.adapter.getDetail(), currentRentMode, true);
+      }, 1000);
+      setTimeout(() => {
+        observer.disconnect();
+        clearTimeout(debounceTimer);
+        clearInterval(pollTimer);
+        // Commit to the final state now that we've given lookups a fair
+        // chance — real data if it resolved, the definitive no-data
+        // message otherwise.
+        render(host, CashCows.adapter.getDetail(), currentRentMode, false);
+      }, 10000);
     }
   }
 

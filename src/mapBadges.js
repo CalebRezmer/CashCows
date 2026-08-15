@@ -53,40 +53,56 @@ CashCows.mapBadges = (() => {
     return Array.from(clusters.values()).filter((c) => c.cards.length && c.pins.length);
   }
 
-  // 0 = smallest, 1 = largest.
+  // n permute k, without generating anything — used to check the size of a
+  // kPermutations() call BEFORE paying for it, not after. Confirmed live
+  // (back when this was a combinations-based n-choose-k check): for a
+  // larger tied-price group, generating the full list first and only then
+  // checking it against the cap wasted real, measurable work that scaled
+  // directly with group size.
+  function nPermK(n, k) {
+    if (k < 0 || k > n) return 0;
+    let result = 1;
+    for (let i = 0; i < k; i++) result *= n - i;
+    return result;
+  }
+
+  // Every ordered way to pick k items from items, as k-length arrays —
+  // WHICH pins are involved and WHAT ORDER they're assigned to cards both
+  // matter here, so this generates arrangements, not just subsets.
+  function kPermutations(items, k) {
+    const results = [];
+    const used = new Array(items.length).fill(false);
+    const current = [];
+    (function pick() {
+      if (current.length === k) { results.push(current.slice()); return; }
+      for (let i = 0; i < items.length; i++) {
+        if (used[i]) continue;
+        used[i] = true;
+        current.push(items[i]);
+        pick();
+        current.pop();
+        used[i] = false;
+      }
+    })();
+    return results;
+  }
+
+  // 0 = smallest, 1 = largest. Rank, not raw normalized position — cards
+  // (lng/lat degrees) and pins (screen pixels) are different units from
+  // differently-sized groups (there are usually more candidate pins than
+  // tied cards), so independently normalizing each to its own 0-1 range
+  // and comparing those values directly doesn't mean what it looks like it
+  // means: a card at "0.5" is the middle of a small cluster, a pin at
+  // "0.5" is the middle of a much wider pool — not the same place. Rank
+  // order is the one thing Web Mercator guarantees is preserved without
+  // knowing the real projection/zoom, so that's the scale-safe signal to
+  // compare on both sides.
   function normalizedRanks(values) {
     const n = values.length;
     const order = values.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
     const ranks = new Array(n);
     order.forEach(([, i], r) => { ranks[i] = n > 1 ? r / (n - 1) : 0; });
     return ranks;
-  }
-
-  function combinations(items, k) {
-    const results = [];
-    const combo = [];
-    (function pick(start) {
-      if (combo.length === k) { results.push(combo.slice()); return; }
-      for (let i = start; i <= items.length - (k - combo.length); i++) {
-        combo.push(items[i]);
-        pick(i + 1);
-        combo.pop();
-      }
-    })(0);
-    return results;
-  }
-
-  // n choose k, without generating anything — used to check the size of a
-  // combinations() call BEFORE paying for it, not after. Confirmed live:
-  // for a larger tied-price group, combinations() was generating the full
-  // (huge) list, checking length against the cap, and only then discarding
-  // it — real, measurable work wasted scaling directly with group size.
-  function nChooseK(n, k) {
-    if (k < 0 || k > n) return 0;
-    k = Math.min(k, n - k);
-    let result = 1;
-    for (let i = 0; i < k; i++) result = (result * (n - i)) / (i + 1);
-    return result;
   }
 
   // ---- Pixel calibration ----
@@ -160,13 +176,41 @@ CashCows.mapBadges = (() => {
     // doesn't land within range.
     const confidencePx = Math.min(150, Math.max(50, transform.maxResidual * 3));
 
-    const pairs = [];
-    for (const card of tiedCards) {
+    // Precompute every card's within-confidence candidates first — the
+    // ambiguity check below needs to know whether a risky runner-up pin is
+    // ALSO a candidate for some other real card (a genuine two-way contest,
+    // which position data resolves fine — confirmed live) versus an orphan
+    // nothing else wants (the signature of a not-yet-loaded listing sharing
+    // this card's rounded price, with no real card behind that pin at all).
+    // A whole-cluster pin-vs-card count isn't precise enough for this: a
+    // dense area can chain unrelated pins into the same cluster via
+    // buildClusters' transitivity, inflating the pin count even when the
+    // specific pair at hand is a clean, resolvable two-card match.
+    const perCard = tiedCards.map((card) => {
       const predicted = transform.predict(card.lng, card.lat);
-      for (const pin of candidatePins) {
-        const dist = Math.hypot(pin.cx - predicted.cx, pin.cy - predicted.cy);
-        if (dist <= confidencePx) pairs.push({ card, pin, dist });
+      const dists = candidatePins
+        .map((pin) => ({ pin, dist: Math.hypot(pin.cx - predicted.cx, pin.cy - predicted.cy) }))
+        .filter((p) => p.dist <= confidencePx)
+        .sort((a, b) => a.dist - b.dist);
+      return { card, dists };
+    });
+
+    const pairs = [];
+    for (const { card, dists } of perCard) {
+      // A second candidate almost as close as the best isn't a confident
+      // pick if it's an orphan — confirmed live: a not-yet-loaded listing
+      // at the same rounded price can sit near enough to the predicted
+      // position to beat this card's own true pin on nothing more than
+      // ordinary calibration error. Abstain only when nothing else is
+      // contesting that runner-up pin; if another real card wants it too,
+      // trust position to sort out the genuine two-way contest.
+      if (dists.length >= 2 && dists[1].dist - dists[0].dist < 20) {
+        const runnerUp = dists[1].pin;
+        const contested = perCard.some(({ card: other, dists: otherDists }) =>
+          other !== card && otherDists.some((d) => d.pin === runnerUp));
+        if (!contested) continue;
       }
+      for (const { pin, dist } of dists) pairs.push({ card, pin, dist });
     }
     pairs.sort((a, b) => a.dist - b.dist);
 
@@ -181,61 +225,157 @@ CashCows.mapBadges = (() => {
   }
 
   // Fallback when calibration isn't available or doesn't confidently
-  // resolve a group. Web Mercator preserves order on each axis even
-  // without the live map bounds/zoom needed for exact projection: further
-  // east is always further right on screen, further north is always
-  // higher up. So sort tied cards west-to-east and find which same-sized,
-  // order-preserving subsequence of the (usually larger, noisier)
-  // candidate pin pool best matches their north-south layout too.
-  //
-  // Confirmed live: a wrong pairing got through this way — a card at one
-  // address showed a different, same-priced house's cashflow because a
-  // noise pin (some other nearby listing at a similar price, not in our
-  // card list) scored close enough to the true pin to win. Two guards:
+  // resolve a group. Web Mercator preserves relative ORDER on each axis
+  // even without the live map bounds/zoom needed for exact projection:
+  // further east is always further right on screen, further north is
+  // always higher up — but the actual DISTANCE between two points isn't
+  // recoverable without that projection, so rank (not raw normalized
+  // position) is the only geometry-derived signal that's safe to compare
+  // between cards (lng/lat degrees) and pins (screen pixels), two
+  // different units from two differently-sized, differently-spanned
+  // groups. Score every possible card-to-pin assignment on BOTH axes (not
+  // the old version, which blindly trusted a west-to-east sort and only
+  // cost-checked north-south) — a wrong pairing got through live that way,
+  // a card at one address showing a different, same-priced house's
+  // cashflow because a noise pin (some other nearby listing at a similar
+  // price, not in our card list) scored close enough to the true pin to
+  // win on the one axis actually being checked. Two guards remain:
   //  - Fewer candidate pins than tied cards: no principled way to choose
   //    which cards to drop, so don't attempt a partial match at all.
-  //  - More candidate pins than tied cards: only trust the best-fit subset
-  //    when it's clearly better than the runner-up — with just 2-3 tied
-  //    cards to rank, the north-south fit is a coarse signal and a wrong
-  //    subset can score about as well as the right one.
+  //  - Only trust the best-fit assignment when it's clearly better than
+  //    the runner-up — with just 2-3 tied cards, a wrong assignment can
+  //    still score close to the right one.
   function positionMatch(tiedCards, candidatePins) {
     if (candidatePins.length < tiedCards.length) return [];
     const k = tiedCards.length;
-
-    const cardsByLng = tiedCards.slice().sort((a, b) => a.lng - b.lng);
-    const cardLatRank = normalizedRanks(cardsByLng.map((c) => -c.lat)); // rank 0 = northernmost
-    const pinsByCx = candidatePins.slice().sort((a, b) => a.cx - b.cx);
 
     // Same-priced pins piled up this deep on one screen should be very
     // rare; cap the search so a pathological case can't hang the tab. This
     // path only runs when calibration data isn't available at all (see
     // matchPins), but keep the cap tight regardless — it can still fire on
     // every recompute while panning.
-    const MAX_COMBOS = 3000;
-    if (nChooseK(pinsByCx.length, k) > MAX_COMBOS) return []; // check before generating, not after
-    const combos = combinations(pinsByCx, k);
+    const MAX_ARRANGEMENTS = 3000;
+    if (nPermK(candidatePins.length, k) > MAX_ARRANGEMENTS) return []; // check before generating, not after
+
+    // Rank among just the tied cards themselves, once — comparable to a
+    // same-sized (k) pin arrangement's own ranks below, unlike comparing
+    // against the full, larger, differently-spanned candidate pool would be.
+    const cardLngRank = normalizedRanks(tiedCards.map((c) => c.lng));
+    const cardLatRank = normalizedRanks(tiedCards.map((c) => -c.lat)); // 0 = northernmost
 
     let best = null, secondBest = null;
-    for (const combo of combos) {
-      const comboCyRank = normalizedRanks(combo.map((p) => p.cy)); // rank 0 = topmost = northernmost
+    for (const arrangement of kPermutations(candidatePins, k)) {
+      // Ranked fresh within this specific k-sized arrangement, not the
+      // whole candidate pool — keeps both sides' rank scale (0..k-1) the
+      // same size so they're actually comparable.
+      const pinCxRank = normalizedRanks(arrangement.map((p) => p.cx));
+      const pinCyRank = normalizedRanks(arrangement.map((p) => p.cy));
       let cost = 0;
       for (let i = 0; i < k; i++) {
-        const d = cardLatRank[i] - comboCyRank[i];
-        cost += d * d;
+        const dx = cardLngRank[i] - pinCxRank[i];
+        const dy = cardLatRank[i] - pinCyRank[i];
+        cost += dx * dx + dy * dy;
       }
-      if (!best || cost < best.cost) { secondBest = best; best = { combo, cost }; }
-      else if (!secondBest || cost < secondBest.cost) { secondBest = { combo, cost }; }
+      if (!best || cost < best.cost) { secondBest = best; best = { arrangement, cost }; }
+      else if (!secondBest || cost < secondBest.cost) { secondBest = { arrangement, cost }; }
     }
     // A ratio-based margin (e.g. "runner-up must be 2x worse") breaks down
-    // right where it matters most: with only 2-3 tied cards, cost is a
-    // coarse rank-mismatch score that's very often exactly 0 for more than
-    // one candidate subset, and any ratio against 0 is meaningless — that
-    // exact gap is what let a wrong pairing through live. An absolute
-    // margin catches ties at 0 too.
+    // right where it matters most: with only 2-3 tied cards, cost can
+    // legitimately be exactly 0 for more than one candidate arrangement,
+    // and any ratio against 0 is meaningless. An absolute margin catches
+    // ties at 0 too.
     const MIN_COST_MARGIN = 0.15;
     if (secondBest && secondBest.cost - best.cost < MIN_COST_MARGIN) return []; // not a clear enough winner — abstain
 
-    return cardsByLng.map((card, i) => ({ card, pin: best.combo[i] }));
+    return tiedCards.map((card, i) => ({ card, pin: best.arrangement[i] }));
+  }
+
+  // Last resort when a cluster has no usable position data, or is too large
+  // for positionMatch's combinatorial search to attempt at all (its
+  // MAX_ARRANGEMENTS guard returns [] outright rather than hang the tab) —
+  // both cases previously meant the whole cluster, every card in it, got zero
+  // matches. Confirmed live: a boundary search with 213 pins packed into a
+  // dense, cheap price range (many properties a literal $1000 apart) chains
+  // nearly everything into one giant cluster via union-find transitivity —
+  // a pin only has to be near SOME card, not yours, to pull your whole
+  // neighborhood in — even though every card's true pin was actually just
+  // $0-$100 off in price. No position check, so only pair a card with a pin
+  // still within the real per-pair tolerance (not just "somewhere in the
+  // same chained cluster"), then claim nearest-price-diff first.
+  // A card with no real position edge can end up with two candidate pins
+  // that are essentially tied on price — confirmed live: a not-yet-loaded
+  // listing sitting at the same rounded price as a loaded card is
+  // indistinguishable from the loaded card's own true pin by price alone,
+  // so plain nearest-diff sorting can hand the loaded card's badge to the
+  // wrong (unrelated) pin purely because it happened to sort first. But two
+  // genuinely loaded cards can ALSO tie this close on price (confirmed
+  // live) — flagging every close tie as unresolvable would silently drop
+  // those too. Only abstain when the risky runner-up pin is an orphan
+  // nothing else wants; if another real card is also eyeing that same pin,
+  // it's a real contest, not a phantom, so let greedy claiming sort it out.
+  const AMBIGUITY_MARGIN = 50;
+  function greedyPriceMatch(tiedCards, candidatePins) {
+    const perCard = tiedCards.map((card) => {
+      const diffs = candidatePins
+        .map((pin) => ({ pin, diff: Math.abs(pin.priceApprox - card.price) }))
+        .filter((p) => p.diff <= PRICE_TOLERANCE)
+        .sort((a, b) => a.diff - b.diff);
+      return { card, diffs };
+    });
+
+    const pairs = [];
+    for (const { card, diffs } of perCard) {
+      if (diffs.length >= 2 && diffs[1].diff - diffs[0].diff < AMBIGUITY_MARGIN) {
+        const runnerUp = diffs[1].pin;
+        const contested = perCard.some(({ card: other, diffs: otherDiffs }) =>
+          other !== card && otherDiffs.some((d) => d.pin === runnerUp));
+        if (!contested) continue;
+      }
+      for (const { pin, diff } of diffs) pairs.push({ card, pin, diff });
+    }
+    pairs.sort((a, b) => a.diff - b.diff);
+    const claimedC = new Set(), claimedP = new Set();
+    const out = [];
+    for (const { card, pin } of pairs) {
+      if (claimedC.has(card) || claimedP.has(pin)) continue;
+      claimedC.add(card); claimedP.add(pin);
+      out.push({ card, pin });
+    }
+    return out;
+  }
+
+  // A cluster's pins/cards can mix genuinely resolvable pairs with a price
+  // tier that has a real phantom in it: more pins at that exact rounded
+  // price than loaded cards claiming it, meaning at least one of those
+  // pins definitely belongs to a not-yet-loaded listing. Position matching
+  // works well when everything's actually loaded (confirmed live), but its
+  // "how close is the runner-up" ambiguity check only catches close calls
+  // — a phantom pin can score confidently (and wrongly) closer than the
+  // real one whenever ordinary prediction error happens to favor it, and
+  // that slips right past a close-call-only guard. Rather than trust
+  // position to sort out a price tier we already know contains an
+  // untrustworthy extra candidate, drop every pin AND card at that exact
+  // price out of this resolution pass entirely — no badge is more honest
+  // than a possibly-wrong one here.
+  function stripPhantomTiers(groupCards, groupPins) {
+    const byPrice = new Map(); // priceApprox -> pins[]
+    for (const pin of groupPins) {
+      if (!byPrice.has(pin.priceApprox)) byPrice.set(pin.priceApprox, []);
+      byPrice.get(pin.priceApprox).push(pin);
+    }
+    const taintedPins = new Set();
+    const taintedCards = new Set();
+    for (const [priceApprox, pinsAtPrice] of byPrice) {
+      const cardsAtPrice = groupCards.filter((c) => Math.abs(c.price - priceApprox) <= PRICE_TOLERANCE);
+      if (pinsAtPrice.length > cardsAtPrice.length) {
+        pinsAtPrice.forEach((p) => taintedPins.add(p));
+        cardsAtPrice.forEach((c) => taintedCards.add(c));
+      }
+    }
+    return {
+      cards: groupCards.filter((c) => !taintedCards.has(c)),
+      pins: groupPins.filter((p) => !taintedPins.has(p))
+    };
   }
 
   function matchPins(pins, cards) {
@@ -270,13 +410,22 @@ CashCows.mapBadges = (() => {
     // (checks actual predicted position, not just relative order), then
     // fall back to the order-only method if calibration isn't available or
     // doesn't land a confident match.
-    for (const { cards: groupCards, pins: groupPins } of clusters) {
-      if (groupCards.length === 1 && groupPins.length === 1) continue; // already handled above
-      const havePositions = groupCards.every((c) => c.lat != null && c.lng != null);
-      if (!havePositions) continue; // can't disambiguate — abstain
+    for (const { cards: rawGroupCards, pins: rawGroupPins } of clusters) {
+      if (rawGroupCards.length === 1 && rawGroupPins.length === 1) continue; // already handled above
+      const { cards: groupCards, pins: groupPins } = stripPhantomTiers(rawGroupCards, rawGroupPins);
+      if (!groupCards.length || !groupPins.length) continue; // everything left here was phantom-tainted
 
-      let resolved = transform ? calibratedMatch(groupCards, groupPins, transform) : [];
-      if (!resolved.length) resolved = positionMatch(groupCards, groupPins);
+      const havePositions = groupCards.every((c) => c.lat != null && c.lng != null);
+
+      let resolved = [];
+      if (havePositions) {
+        resolved = transform ? calibratedMatch(groupCards, groupPins, transform) : [];
+        if (!resolved.length) resolved = positionMatch(groupCards, groupPins);
+      }
+      // Position-based matching couldn't run (no lat/lng) or came back empty
+      // (no calibration yet, or the cluster's too large to search
+      // exhaustively) — fall back to price-only greedy rather than abstain.
+      if (!resolved.length) resolved = greedyPriceMatch(groupCards, groupPins);
 
       for (const { card, pin } of resolved) {
         claimedCards.add(card);
@@ -297,12 +446,41 @@ CashCows.mapBadges = (() => {
   function isAfterInDom(a, b) {
     return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   }
+  // A per-element stable numeric identity, for building combinable string
+  // keys below. NOT zip|price|beds — two genuinely different listings can
+  // share all three (confirmed live: two $135,000 listings), which would
+  // collide into the same sticky-map slot and make them fight over one
+  // assignment — worse than the flicker this is meant to fix. card.el is a
+  // real, distinct object per rendered card, so it can't collide.
+  const elIds = new WeakMap();
+  let nextElId = 1;
+  function idOf(el) {
+    if (!elIds.has(el)) elIds.set(el, nextElId++);
+    return elIds.get(el);
+  }
+
+  // DOM order isn't stable frame to frame — React recreates/reorders pin
+  // elements on its own re-renders (same reason ensureMarkerWatcher below
+  // has to re-find the pill each time instead of trusting a cached
+  // reference), so re-deciding "who wins" via isAfterInDom every apply()
+  // cycle made two overlapping badges visibly swap back and forth even
+  // though neither listing actually moved. Decide once per pair of
+  // overlapping listings (keyed by stable card identity, not DOM position)
+  // and keep reusing that decision.
+  const stickyOverlapWinner = new Map();
   function dedupeOverlaps(matches) {
     const kept = [];
     for (const m of matches) {
       const dupIdx = kept.findIndex((k) => Math.hypot(k.pin.cx - m.pin.cx, k.pin.cy - m.pin.cy) < OVERLAP_PX);
       if (dupIdx === -1) { kept.push(m); continue; }
-      if (isAfterInDom(kept[dupIdx].pin.el, m.pin.el)) kept[dupIdx] = m;
+      const existing = kept[dupIdx];
+      const pairKey = [idOf(existing.card.el), idOf(m.card.el)].sort((a, b) => a - b).join("~");
+      let winnerEl = stickyOverlapWinner.get(pairKey);
+      if (winnerEl == null) {
+        winnerEl = isAfterInDom(existing.pin.el, m.pin.el) ? m.card.el : existing.card.el;
+        stickyOverlapWinner.set(pairKey, winnerEl);
+      }
+      if (winnerEl === m.card.el) kept[dupIdx] = m;
     }
     return kept;
   }
@@ -320,6 +498,10 @@ CashCows.mapBadges = (() => {
   function wireCardHighlight(matches) {
     cardElToPin.clear();
     for (const { card, pin } of matches) {
+      // Pins confirmed via click/hover but with no matching sidebar card
+      // (confirmedPinData only stores price/zip/state/beds, not a card
+      // element) have nothing to wire hover behavior onto — skip them.
+      if (!card.el) continue;
       cardElToPin.set(card.el, pin);
       if (card.el._cashcowsHoverWired) continue;
       card.el._cashcowsHoverWired = true;
@@ -409,8 +591,8 @@ CashCows.mapBadges = (() => {
     let hitW = pin.el.dataset.ccHitW, hitH = pin.el.dataset.ccHitH;
     if (!hitW || !hitH) {
       const badgeRect = badge.getBoundingClientRect();
-      hitW = `${Math.ceil(badgeRect.width) + 16}px`;
-      hitH = `${Math.ceil(badgeRect.height) + 16}px`;
+      hitW = `${Math.ceil(badgeRect.width) + 8}px`;
+      hitH = `${Math.ceil(badgeRect.height) + 8}px`;
       pin.el.dataset.ccHitW = hitW;
       pin.el.dataset.ccHitH = hitH;
     }
@@ -425,29 +607,111 @@ CashCows.mapBadges = (() => {
     pin.el._cashcowsWatcher = obs;
   }
 
+  // Shared by the normal render loop and click-to-confirm below, so
+  // "compute cashflow and paint it on this pin" always means one thing.
+  // Returns false (and leaves the pin unbadged) rather than show a wrong
+  // number when this ZIP has no Section 8 data at all.
+  function applyCashflowToPin(pin, card) {
+    const result = CashCows.engine.cashflow({
+      price: card.price, zip: card.zip, state: card.state, br: card.beds ?? 3, marketRent: null
+    });
+    if (result.noData) return false;
+    const cf = result.cashflow;
+    const value = `${cf < 0 ? "−" : "+"}$${Math.abs(cf).toLocaleString()}`;
+    const style = badgeColor(cf);
+
+    if (pin.el.dataset.ccValue !== value || pin.el.dataset.ccStyle !== style) {
+      pin.el.dataset.ccValue = value;
+      pin.el.dataset.ccStyle = style;
+      delete pin.el.dataset.ccHitW; // force a remeasure — the new value may render at a different width
+      delete pin.el.dataset.ccHitH;
+    }
+    applyFix(pin);
+    ensureMarkerWatcher(pin);
+    return true;
+  }
+
+  // ---- Click-to-confirm ----
+  // Clicking a pin (or a card, which Zillow highlights/pops up on the map)
+  // makes Zillow show its own popup preview card for that EXACT listing —
+  // confirmed live throughout testing. That's ground truth straight from
+  // Zillow's own click handling, not our price/position guess, so once
+  // captured it overrides whatever this pin would otherwise show for the
+  // rest of the session — even a wrong existing match, and even a pin
+  // matching never resolved at all (phantom-tainted, or hidden by the
+  // zoom-density gate). Wired on every pin in view unconditionally (see
+  // apply() below) so it works regardless of match confidence or gating.
+  const confirmedPinData = new Map(); // pin.el -> { price, zip, state, beds }
+  function wireClickCorrection(pin) {
+    if (pin.el._cashcowsClickWired) return;
+    pin.el._cashcowsClickWired = true;
+    pin.el.addEventListener("click", () => {
+      // Zillow's popup card takes a moment to mount after the click.
+      setTimeout(() => {
+        const mapEl = CashCows.adapter.getMapViewportEl();
+        if (!mapEl) return;
+        const popup = CashCows.adapter.getCards().find((c) => mapEl.contains(c.el));
+        if (!popup || !popup.price || !popup.zip) return;
+        const card = { price: popup.price, zip: popup.zip, state: popup.state, beds: popup.beds };
+        confirmedPinData.set(pin.el, card);
+        applyCashflowToPin(pin, card);
+      }, 400);
+    }, { passive: true });
+  }
+
+  // Clicking or hovering a card doesn't tell us which pin directly the way
+  // clicking a pin does — but the card's own price/zip is already known
+  // with zero guessing. Confirmed live via direct DOM inspection: Zillow
+  // marks the pill it's currently highlighting with an "is-hovered" class,
+  // right on hover — that's a direct, reliable read of Zillow's own
+  // linkage, not an inference. Falls back to the popup-card search (for
+  // click, in case a popup ever appears without carrying that class) only
+  // if the hover class isn't found.
+  function tryConfirmFromCard(card, pins) {
+    const confirmedCard = { price: card.price, zip: card.zip, state: card.state, beds: card.beds };
+    const commit = (pin) => {
+      confirmedPinData.set(pin.el, confirmedCard);
+      applyCashflowToPin(pin, confirmedCard);
+    };
+
+    const hoveredPill = document.querySelector(".property-pill.is-hovered");
+    const pinByHover = hoveredPill && pins.find((p) => p.pill === hoveredPill);
+    if (pinByHover) { commit(pinByHover); return; }
+
+    const mapEl = CashCows.adapter.getMapViewportEl();
+    if (!mapEl) return;
+    const popup = CashCows.adapter.getCards().find((c) => mapEl.contains(c.el));
+    // Guard against a stray popup from a DIFFERENT card's hover/click
+    // landing in this timing window — only trust one that matches THIS
+    // card's own already-known price.
+    if (!popup || Math.abs(popup.price - card.price) > 50) return;
+    const pin = pins.find((p) => p.el.contains(popup.el));
+    if (pin) commit(pin);
+  }
+
+  // Hovering a card (not just clicking one) is enough to make Zillow apply
+  // its own "is-hovered" highlight on the map — confirmed live, the pin
+  // visibly "blows up" on hover already via wireCardHighlight below.
+  // Wired separately from that function because this needs to run for
+  // EVERY card, not just ones our own matching already resolved (the
+  // whole point is confirming cards matching couldn't confidently place).
+  // Short delay since a CSS class toggle applies near-instantly — nowhere
+  // near as slow as waiting for a full popup card to mount.
+  function wireCardClickCorrection(card, pins) {
+    if (card.el._cashcowsClickWired) return;
+    card.el._cashcowsClickWired = true;
+    const confirm = () => setTimeout(() => tryConfirmFromCard(card, pins), 150);
+    card.el.addEventListener("click", confirm, { passive: true });
+    card.el.addEventListener("mouseenter", confirm, { passive: true });
+  }
+
   function render(matches) {
     const seen = new Set();
-    for (const { pin, card } of matches) {
-      const result = CashCows.engine.cashflow({
-        price: card.price, zip: card.zip, state: card.state, br: card.beds ?? 3, marketRent: null
-      });
-      // No Section 8 data for this ZIP at all — leave it unbadged (and not
-      // in `seen`, so the cleanup pass below strips any stale badge) rather
-      // than show a wrong number (was silently Milwaukee's here).
-      if (result.noData) continue;
+    for (const { pin, card: rawCard } of matches) {
+      // Confirmed click data always wins over whatever matching guessed.
+      const card = confirmedPinData.get(pin.el) || rawCard;
+      if (!applyCashflowToPin(pin, card)) continue;
       seen.add(pin.el);
-      const cf = result.cashflow;
-      const value = `${cf < 0 ? "−" : "+"}$${Math.abs(cf).toLocaleString()}`;
-      const style = badgeColor(cf);
-
-      if (pin.el.dataset.ccValue !== value || pin.el.dataset.ccStyle !== style) {
-        pin.el.dataset.ccValue = value;
-        pin.el.dataset.ccStyle = style;
-        delete pin.el.dataset.ccHitW; // force a remeasure — the new value may render at a different width
-        delete pin.el.dataset.ccHitH;
-      }
-      applyFix(pin);
-      ensureMarkerWatcher(pin);
     }
 
     // Un-badge any pin that no longer has a confident match (panned/zoomed away).
@@ -515,8 +779,45 @@ CashCows.mapBadges = (() => {
     if (chip.dataset.key === key) return;
     chip.dataset.key = key;
     chip.textContent = matchedCount < pinCount
-      ? `🐄 ${matchedCount} of ${pinCount} analyzed — scroll properties to analyze more cashflows`
+      ? `🐄 ${matchedCount} of ${pinCount} analyzed — zoom-in, scroll, or click on properties to analyze cashflows`
       : `🐄 ${matchedCount} of ${pinCount} analyzed`;
+  }
+
+  // matchPins() recomputes everything from scratch every cycle. With
+  // several pins genuinely tied within price tolerance of the same card
+  // (common in a dense, cheap market, and guaranteed for two listings that
+  // share the exact same price), it can resolve a card to a DIFFERENT one
+  // of those equally-valid candidate pins from one cycle to the next even
+  // though nothing on screen actually changed — clicking a pin is a known
+  // trigger for exactly one transient bad measurement cycle (see
+  // lastKnownMatch below), which is enough to flip the guess. Once a card's
+  // been paired with a specific pin, keep reusing that exact pairing as
+  // long as it's still on screen and still a legitimate candidate, instead
+  // of letting the matchers re-decide every time.
+  const stickyCardToPin = new Map(); // card.el -> pin.el
+  function stabilizeMatches(rawMatches, pins) {
+    const pinByEl = new Map(pins.map((p) => [p.el, p]));
+    const claimed = new Set();
+    const out = [];
+    const leftover = [];
+
+    for (const m of rawMatches) {
+      const stickyEl = stickyCardToPin.get(m.card.el);
+      const stickyPin = stickyEl && pinByEl.get(stickyEl);
+      if (stickyPin && !claimed.has(stickyPin) && Math.abs(stickyPin.priceApprox - m.card.price) <= PRICE_TOLERANCE) {
+        out.push({ card: m.card, pin: stickyPin });
+        claimed.add(stickyPin);
+      } else {
+        leftover.push(m);
+      }
+    }
+    for (const m of leftover) {
+      if (claimed.has(m.pin)) continue;
+      out.push(m);
+      claimed.add(m.pin);
+      stickyCardToPin.set(m.card.el, m.pin.el);
+    }
+    return out;
   }
 
   // pin.el -> { pin, card, misses }. Carries a badge across a single cycle
@@ -528,26 +829,78 @@ CashCows.mapBadges = (() => {
   // the flash back to a price pin. Two consecutive misses before dropping.
   const lastKnownMatch = new Map();
 
+  // Above this many pins in view, badges get too sparse to be useful
+  // anyway — confirmed live: 85 pins in view matched only 12, an
+  // inconsistent-looking scatter rather than a real "scan the
+  // neighborhood" experience, since phantom-tainted price tiers get
+  // thrown out in bulk at this density (more pins means more chances two
+  // different listings round to the same price, which is exactly what
+  // stripPhantomTiers has to refuse to guess on). Rather than show that
+  // confusing partial result, skip badging entirely above the threshold
+  // and tell the user to zoom in instead. We can't read Zillow's actual
+  // zoom level, so pin count in view is the practical stand-in — it's
+  // what zoom level actually controls anyway.
+  const DENSE_VIEW_PIN_THRESHOLD = 100;
+
+  // Folds in any pin confirmed by a click that isn't already part of
+  // `list` — covers a phantom-tainted or zoom-gated pin the user clicked
+  // to check manually. render()/wireCardHighlight() already prefer
+  // confirmedPinData over a matched card for anything that IS in `list`,
+  // so this only needs to add what's missing, not override what's there.
+  function withConfirmedPins(list, pins) {
+    const covered = new Set(list.map((m) => m.pin.el));
+    const extra = pins
+      .filter((p) => confirmedPinData.has(p.el) && !covered.has(p.el))
+      .map((p) => ({ pin: p, card: confirmedPinData.get(p.el) }));
+    return [...list, ...extra];
+  }
+
   function apply() {
     const pins = CashCows.adapter.getMapMarkers();
     if (!pins.length) return;
     const cards = CashCows.adapter.getCards();
-    const freshMatches = dedupeOverlaps(matchPins(pins, cards));
+
+    // Wired unconditionally, regardless of match confidence or the zoom
+    // gate below — clicking any pin or card should be able to confirm it.
+    for (const pin of pins) wireClickCorrection(pin);
+    for (const card of cards) wireCardClickCorrection(card, pins);
+
+    if (pins.length > DENSE_VIEW_PIN_THRESHOLD) {
+      const toRender = withConfirmedPins([], pins);
+      render(toRender); // clears any leftover badges except confirmed ones
+      wireCardHighlight(toRender);
+      updateChip(pins.length, toRender.length);
+      return;
+    }
+
+    const freshMatches = stabilizeMatches(matchPins(pins, cards), pins);
 
     const freshEls = new Set(freshMatches.map((m) => m.pin.el));
     for (const m of freshMatches) lastKnownMatch.set(m.pin.el, { pin: m.pin, card: m.card, misses: 0 });
 
-    const toRender = freshMatches.slice();
+    const merged = freshMatches.slice();
     for (const [el, entry] of lastKnownMatch) {
       if (freshEls.has(el)) continue;
       entry.misses++;
       if (entry.misses > 1) { lastKnownMatch.delete(el); continue; }
-      toRender.push({ pin: entry.pin, card: entry.card });
+      merged.push({ pin: entry.pin, card: entry.card });
     }
+
+    // Dedup after merging the miss-grace carryover back in, not just on the
+    // fresh matches — a card that flipped from pin A (now stale, carried
+    // over for its 1-miss grace) to pin B (fresh this cycle) previously
+    // meant BOTH got rendered simultaneously this cycle, since the earlier
+    // dedup pass never saw them together.
+    const toRender = withConfirmedPins(dedupeOverlaps(merged), pins);
 
     render(toRender);
     wireCardHighlight(toRender);
-    updateChip(pins.length, freshMatches.length);
+    // toRender, not freshMatches — freshMatches is only what the matching
+    // algorithm itself resolved, but toRender also includes pins the user
+    // confirmed by clicking/hovering. Counting just freshMatches undercounts
+    // once any manual confirmations exist, since those pins are visibly
+    // badged on screen but weren't reflected in the chip.
+    updateChip(pins.length, toRender.length);
   }
 
   let timer = null;

@@ -9,21 +9,48 @@ CashCows.badges = (() => {
   // JSON), so search for the leaf element whose rendered text matches it
   // exactly. Skips hidden duplicates (e.g. aria-only labels) via a size
   // check. No match yet (not rendered/hydrated) — caller retries next cycle.
+  // Off-market/auction/estimated listings render as "Est. $325,000" or even
+  // abbreviated "Est. $139.2K" instead of "$325,000" — strip a leading
+  // "Est." for the common case, and fall back to a tolerant numeric
+  // comparison (parsing whatever's actually on screen, K/M suffix and all)
+  // for the abbreviated case, since an abbreviated value can't ever
+  // string-match a precise dollar figure. Small slack on the numeric
+  // compare absorbs abbreviation rounding without risking a false match on
+  // an unrelated nearby figure (sqft, days-on-Zillow, etc).
   function findPriceEl(cardEl, price) {
     const target = `$${price.toLocaleString()}`;
+    const tolerance = Math.max(50, price * 0.001);
     const walker = document.createTreeWalker(cardEl, NodeFilter.SHOW_ELEMENT);
     let node;
     while ((node = walker.nextNode())) {
-      if (node.children.length === 0 && node.textContent.trim() === target) {
-        const r = node.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) return node;
+      if (node.children.length === 0) {
+        const text = node.textContent.trim();
+        const bare = text.replace(/^est\.?\s*/i, "");
+        const isMatch = bare === target ||
+          (/^est\.?\s/i.test(text) && Math.abs((CashCows.adapter.parsePriceText(bare) ?? -Infinity) - price) <= tolerance);
+        if (isMatch) {
+          const r = node.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) return node;
+        }
       }
     }
     return null;
   }
 
+  // Clicking a map pin pops up its own small preview card floating over the
+  // map itself — matches the same card selectors adapter.js uses for the
+  // real results list (Zillow reuses card markup there), but it's a
+  // transient element that mounts/unmounts fast and isn't where the user
+  // expects a badge. The real list cards live in the sidebar, never nested
+  // inside the map viewport, so skip anything the map viewport contains.
+  function isMapPopupCard(cardEl) {
+    const mapEl = CashCows.adapter.getMapViewportEl();
+    return !!(mapEl && mapEl.contains(cardEl));
+  }
+
   function apply() {
     for (const card of CashCows.adapter.getCards()) {
+      if (isMapPopupCard(card.el)) continue;
       if (card.el.querySelector(".cashcows-badge")) continue;
       const priceEl = findPriceEl(card.el, card.price);
       if (!priceEl) continue;
@@ -62,6 +89,14 @@ CashCows.badges = (() => {
       timer = setTimeout(apply, 400);   // debounce: Zillow re-renders constantly
     });
     obs.observe(document.body, { childList: true, subtree: true });
+    // Mutation-only retry left cards permanently unbadged if findPriceEl
+    // missed on the one cycle it ran (e.g. a card's price briefly at zero
+    // size mid-transition/image-load) and nothing else happened to mutate
+    // the page afterward — confirmed live: only resolved when opening
+    // DevTools resized the viewport and forced Zillow to reflow. apply()
+    // is already a cheap no-op for anything already badged, so a plain
+    // poll alongside the observer costs nothing and guarantees a retry.
+    setInterval(apply, 1500);
   }
 
   return { observe };

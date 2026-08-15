@@ -12,6 +12,23 @@ CashCows.adapter = (() => {
     return Number.isFinite(n) && n > 0 ? n : null;
   };
 
+  // Off-market/auction/estimated cards abbreviate — "Est. $139.2K" — and
+  // num()'s plain digit-strip mangles that into 139.2 (i.e. $139, not
+  // $139,200), corrupting every downstream cashflow number. Multiply out
+  // a trailing K/M suffix before treating it as a plain dollar figure.
+  const parsePriceText = (text) => {
+    if (!text) return null;
+    const m = String(text).match(/\$?\s*([\d,]+(?:\.\d+)?)\s*([KM])?\b/i);
+    if (!m) return null;
+    let n = Number(m[1].replace(/,/g, ""));
+    if (!Number.isFinite(n)) return null;
+    const suffix = m[2] && m[2].toUpperCase();
+    if (suffix === "K") n *= 1000;
+    else if (suffix === "M") n *= 1000000;
+    n = Math.round(n);
+    return n > 0 ? n : null;
+  };
+
   // Recursively search parsed JSON for a listing-shaped object.
   function deepFind(obj, seen = new Set(), depth = 0) {
     if (!obj || typeof obj !== "object" || seen.has(obj) || depth > 12) return null;
@@ -123,11 +140,18 @@ CashCows.adapter = (() => {
     const loc = titleLoc.zip ? titleLoc : locationFromText(document.body.innerText.slice(0, 4000));
 
     const data = {
-      price: num(priceEl?.textContent),
+      // Not num() — "Est. $139,200" has a period IN "Est." itself, which
+      // survives num()'s digit-and-period strip and lands right before the
+      // digits ("139200" -> ".139200"), parsing as $0.14. Confirmed live:
+      // that near-zero price then blew up cash-on-cash into the millions
+      // of percent and zeroed the mortgage line. parsePriceText requires
+      // its captured number to actually be adjacent to a real digit run,
+      // not just "whatever periods and digits happen to be in the string".
+      price: parsePriceText(priceEl?.textContent),
       beds: getBedsFromFacts() ?? (bodyBedsMatch ? Number(bodyBedsMatch[1]) : null),
       zip: loc.zip,
       state: loc.state,
-      rentZestimate: num(rentEl?.textContent),
+      rentZestimate: parsePriceText(rentEl?.textContent),
       taxesMonthly: getTaxesMonthly(),
       descriptionRent: getDescriptionRent()
     };
@@ -183,7 +207,7 @@ CashCows.adapter = (() => {
     const text = el.innerText || "";
     const priceEl = el.querySelector('[data-testid="property-card-price"], [data-test="property-card-price"], span[class*="Price"]');
     const bedsMatch = text.match(/(\d+)\s*bd/i);
-    const price = num(priceEl?.textContent) ?? num((text.match(/\$[\d,]+/) || [])[0]);
+    const price = parsePriceText(priceEl?.textContent) ?? parsePriceText((text.match(/\$[\d,]+(?:\.\d+)?\s*[KM]?/i) || [])[0]);
     const loc = locationFromText(text);
     if (!price || !loc.zip) return null;
     return { el, price, zip: loc.zip, state: loc.state, beds: bedsMatch ? Number(bedsMatch[1]) : null, rentZestimate: null, lat: null, lng: null };
@@ -240,9 +264,40 @@ CashCows.adapter = (() => {
     }).filter(Boolean);
   }
 
+  // A custom-drawn boundary can plot the map's ENTIRE pin population at once
+  // (hundreds, vs. the usual viewport-bounded handful) while the results
+  // list only ever loads one page — the two sides of matching genuinely
+  // don't line up as well there, so CashCows auto-clears it rather than
+  // let badges degrade. Text-matched, not a class name — Zillow doesn't
+  // expose a stable selector for this control, and a button-shaped div
+  // with no semantic <button>/role is common in their component library.
+  // Exact-text-anchored so it can't fire on unrelated copy elsewhere, and
+  // a zero-size check skips anything not actually visible/interactive.
+  function removeBoundaryIfPresent() {
+    const candidates = document.querySelectorAll('button, a, [role="button"], span, div');
+    for (const el of candidates) {
+      if (!/^remove\s*boundary$/i.test(el.textContent.trim())) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        el.click();
+        return true;
+      }
+    }
+    return false;
+  }
+
   function isDetailPage() { return /\/homedetails\//.test(location.pathname); }
+  // The URL check alone missed real search pages — verified live on a
+  // custom-drawn-boundary search at /indianapolis-in/houses/, which matches
+  // none of homes/for_sale/milwaukee/_rb (that pattern set was built around
+  // whatever URLs came up in early single-market testing, not Zillow's
+  // actual range of search URL shapes). Falls through to DOM presence
+  // instead of trying to enumerate every possible search URL shape — same
+  // DOM-first philosophy the rest of this file already uses.
   function isSearchPage() {
-    return /\/(homes|for_sale|milwaukee|.*_rb)/i.test(location.pathname) && !isDetailPage();
+    if (isDetailPage()) return false;
+    if (/\/(homes|for_sale|milwaukee|.*_rb)/i.test(location.pathname)) return true;
+    return !!(getMapViewportEl() || document.querySelector(CARD_SELECTORS.join(",")));
   }
 
   CashCows.debug = () => {
@@ -252,5 +307,5 @@ CashCows.adapter = (() => {
     if (CashCows.mapBadges) console.log("[CashCows] map matches:", CashCows.mapBadges.debugMatches());
   };
 
-  return { getDetail, getCards, getMapMarkers, getMapViewportEl, isDetailPage, isSearchPage };
+  return { getDetail, getCards, getMapMarkers, getMapViewportEl, isDetailPage, isSearchPage, parsePriceText, removeBoundaryIfPresent };
 })();
