@@ -56,8 +56,6 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url)); // fileURLToPath han
 
 const HUD_API_BASE = "https://www.huduser.gov/hudapi/public/fmr";
 const REQUEST_DELAY_MS = 300; // be polite to HUD's rate limit
-const CURRENT_FISCAL_YEAR = new Date().getFullYear(); // HUD FMRs are effective each Oct 1 — override via --year= if pulling a specific year
-
 // 5BR/6BR aren't returned by the HUD API (it tops out at 4BR). This is the
 // extrapolation multiplier applied per additional bedroom beyond 4BR.
 // SPEC FLAG: verify this against a couple of known PHA tables (e.g. HACM's)
@@ -70,6 +68,19 @@ const DEBUG_SAMPLE = process.env.DEBUG_SAMPLE === "1";
 const ONLY_STATE = args.state; // e.g. --state=WI, for testing against one state first
 const ONLY_METRO = args.metro; // e.g. --metro=Milwaukee, substring match against metro names, for testing one metro's SAFMR scrape first
 const SAFMR_METRO_CODES_PATH = args["metro-codes"] || join(SCRIPT_DIR, "safmr-metro-codes.json");
+
+// HUD fiscal years start Oct 1 and are named for the year they END in —
+// FMRs effective Oct 1, 2026 are FY2027. getFullYear() alone would keep
+// re-pulling last year's data on the annual Oct 2 cron. Override via
+// --year= to pull a specific fiscal year.
+function currentFiscalYear(now = new Date()): number {
+  return now.getUTCMonth() >= 9 ? now.getUTCFullYear() + 1 : now.getUTCFullYear();
+}
+const CURRENT_FISCAL_YEAR = args.year ? Number(args.year) : currentFiscalYear();
+if (!Number.isInteger(CURRENT_FISCAL_YEAR) || CURRENT_FISCAL_YEAR < 2000) {
+  console.error(`Invalid --year: ${args.year}`);
+  process.exit(1);
+}
 
 function parseArgs(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -311,7 +322,10 @@ function extrapolateBedrooms(rents: Record<number, number>): Record<number, numb
 // "Advisory" means "not legally required for this metro's PHA to use,"
 // not "unofficial." The JSON API's smallarea_status flag is kept as the
 // signal for which label applies (see isMandatorySafmr below).
-const SAFMR_HTML_URL = "https://www.huduser.gov/portal/datasets/fmr/fmrs/FY2026_code/2026summary_sa.odn"; // NOTE: path is FY2026-specific; HUD may change this URL scheme in future fiscal years
+// HUD's path is per fiscal year (FY2026_code/2026summary_sa.odn, etc.) —
+// built from CURRENT_FISCAL_YEAR so the annual cron follows along. If HUD
+// ever changes the scheme, the "Small Area FMRs" check below fails loudly.
+const SAFMR_HTML_URL = `https://www.huduser.gov/portal/datasets/fmr/fmrs/FY${CURRENT_FISCAL_YEAR}_code/${CURRENT_FISCAL_YEAR}summary_sa.odn`;
 const SAFMR_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 
 function loadMetroCodes(path: string): Record<string, string> {
@@ -366,7 +380,7 @@ function parseSafmrHtmlTable(html: string): Array<{ zip: string; rents: Record<n
 // fails, default to false (don't claim something's mandatory on a guess).
 async function isMandatorySafmr(metroCode: string): Promise<boolean> {
   try {
-    const raw = await hudFetch(`/data/${metroCode}`);
+    const raw = await hudFetch(`/data/${metroCode}?year=${CURRENT_FISCAL_YEAR}`);
     const body = raw?.data ?? raw;
     return body?.smallarea_status === "1";
   } catch {
@@ -426,7 +440,7 @@ async function main() {
     for (const county of counties) {
       let raw: any;
       try {
-        raw = await hudFetch(`/data/${county.fips_code}`);
+        raw = await hudFetch(`/data/${county.fips_code}?year=${CURRENT_FISCAL_YEAR}`);
       } catch (err) {
         console.error(`data/${county.fips_code} (${county.county_name}, ${state.state_code}) failed:`, err);
         errors++;
