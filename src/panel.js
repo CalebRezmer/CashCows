@@ -236,10 +236,23 @@ CashCows.panel = (() => {
     // against a saved detail page) — anchor there specifically so the card
     // lands below both instead of wedging itself between them. Fall back
     // to price, then to fixed position if neither is found.
-    const anchor = document.querySelector("h1") || document.querySelector('[data-testid="price"]');
-    if (anchor && anchor.parentElement) {
-      anchor.parentElement.insertAdjacentElement("afterend", host);
-    } else {
+    function placeHost() {
+      const anchor = document.querySelector("h1") || document.querySelector('[data-testid="price"]');
+      if (anchor && anchor.parentElement) {
+        Object.assign(host.style, { position: "", top: "", right: "", zIndex: "" });
+        anchor.parentElement.insertAdjacentElement("afterend", host);
+        return true;
+      }
+      return false;
+    }
+    // getDetail() can resolve via its embedded-JSON fallback (see below)
+    // well before React has actually painted the h1/price nodes — seen on
+    // a cold Zillow load (first listing opened in a fresh tab), where the
+    // fixed fallback below used to stick permanently. Keep retrying
+    // placement alongside the data retry window rather than committing to
+    // the fixed position for the life of the card.
+    let placed = placeHost();
+    if (!placed) {
       Object.assign(host.style, { position: "fixed", top: "90px", right: "16px", zIndex: 99999 });
       document.body.appendChild(host);
     }
@@ -263,9 +276,10 @@ CashCows.panel = (() => {
     // associated DOM change, so the observer alone would never see it.
     // settling stays true throughout so "NO DATA" renders as "Calculating..."
     // rather than the definitive message while still inside the window.
-    if (data.ok) {
+    if (data.ok || !placed) {
       let debounceTimer = null;
       const observer = new MutationObserver(() => {
+        if (!placed) placed = placeHost();
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
           render(host, CashCows.adapter.getDetail(), currentRentMode, true);
@@ -273,12 +287,14 @@ CashCows.panel = (() => {
       });
       observer.observe(document.body, { childList: true, subtree: true });
       const pollTimer = setInterval(() => {
+        if (!placed) placed = placeHost();
         render(host, CashCows.adapter.getDetail(), currentRentMode, true);
       }, 1000);
       setTimeout(() => {
         observer.disconnect();
         clearTimeout(debounceTimer);
         clearInterval(pollTimer);
+        if (!placed) placeHost();
         // Commit to the final state now that we've given lookups a fair
         // chance — real data if it resolved, the definitive no-data
         // message otherwise.
