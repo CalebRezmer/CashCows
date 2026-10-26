@@ -1,10 +1,10 @@
 /**
  * Pulls HUD Fair Market Rent data nationally and upserts it into
  * `payment_standards`, in two passes: a flat county-wide baseline (JSON
- * API), then real per-ZIP Advisory/mandated Small Area FMRs for ~600+
- * metro areas (HTML scraper — see the "Advisory Small Area FMR HTML
- * scraper" section below for why this exists as a second, separate data
- * source instead of just using the JSON API for everything). One-off/cron
+ * API), then real per-ZIP Advisory/mandated Small Area FMRs for every
+ * metro (HUD's national SAFMR spreadsheet — see the "National Small Area
+ * FMR spreadsheet" section below for why this exists as a second, separate
+ * data source instead of just using the JSON API for everything). One-off/cron
  * script — not part of the Chrome extension bundle (see src/ +
  * manifest.json for that).
  *
@@ -18,12 +18,15 @@
  * different spot depending on shape, and the bogus "MSA level" row mixed
  * into SAFMR ZIP arrays are all handled per what those two actually returned.
  *
- * Phase 2 (metro HTML scraper): fetchAdvisorySafmrHtml() and
- * parseSafmrHtmlTable() checked against real responses for Milwaukee-
- * Waukesha, WI MSA (non-mandated/advisory) and Chicago-Joliet-Naperville,
- * IL (mandated) — same row shape both times, real per-ZIP numbers in both
- * cases. isMandatorySafmr() checked against both too (smallarea_status
- * "1" for Chicago's county fips, absent for Milwaukee's).
+ * Phase 2 (national SAFMR spreadsheet, 2026-10-25): parseSafmrXlsx()'s
+ * header matching checked against the real FY27_safmrs.xlsx header and
+ * sample rows (60617 Chicago, 53206 Milwaukee). The download itself
+ * (loadSafmrXlsx) has NOT yet been run from GitHub Actions — HUD's site
+ * returned an empty 202 to a plain non-browser fetch, so the first run
+ * should be `--metro=Milwaukee` to confirm it gets the file. Replaced the
+ * FY2026 per-metro HTML scraper, which HUD didn't carry into FY2027.
+ * isMandatorySafmr() checked against Milwaukee and Chicago
+ * (smallarea_status "1" for Chicago's county fips, absent for Milwaukee's).
  *
  * PHASE 1 IS OFF BY DEFAULT (--enable-phase1 to opt in). Verified live: it
  * unconditionally upserts a flat county-wide FMR row over whatever's
@@ -33,9 +36,8 @@
  * processes states in ~FIPS order, reaching Illinois before the problem was
  * noticed). Needs a fix — check for and preserve an existing better-sourced
  * row instead of blindly overwriting it — before this should run by default
- * again, let alone on the automatic annual cron. Phase 2 (metro SAFMR
- * scraper) has run cleanly to completion multiple times and has no such
- * issue; it's the one safe to run unattended.
+ * again, let alone on the automatic annual cron. Phase 2 (metro SAFMR)
+ * has no such issue; it's the one meant to run unattended.
  *
  * fetchZipCountyCrosswalk()'s parsing of the USPS crosswalk API's query=All
  * response is separately unverified against the documented shape (the docs'
@@ -47,10 +49,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
-
-const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url)); // fileURLToPath handles Windows paths correctly (import.meta.url is a file:// URL, not a plain path)
+import { parseSafmrXlsx } from "./safmr-xlsx.js";
 
 // ---- Config ----
 
@@ -66,8 +65,7 @@ const EXTRA_BEDROOM_MULTIPLIER = 1.15;
 const args = parseArgs(process.argv.slice(2));
 const DEBUG_SAMPLE = process.env.DEBUG_SAMPLE === "1";
 const ONLY_STATE = args.state; // e.g. --state=WI, for testing against one state first
-const ONLY_METRO = args.metro; // e.g. --metro=Milwaukee, substring match against metro names, for testing one metro's SAFMR scrape first
-const SAFMR_METRO_CODES_PATH = args["metro-codes"] || join(SCRIPT_DIR, "safmr-metro-codes.json");
+const ONLY_METRO = args.metro; // e.g. --metro=Milwaukee, substring match against HUD metro area names, for testing one metro's SAFMR load first
 
 // HUD fiscal years start Oct 1 and are named for the year they END in —
 // FMRs effective Oct 1, 2026 are FY2027. getFullYear() alone would keep
@@ -304,79 +302,73 @@ function extrapolateBedrooms(rents: Record<number, number>): Record<number, numb
   return out;
 }
 
-// ---- Advisory Small Area FMR HTML scraper ----
+// ---- National Small Area FMR spreadsheet ----
 //
 // The county-fips JSON API above only returns real per-ZIP data for the
 // (relatively few) metros where SAFMR is legally mandated — everywhere
 // else it collapses to one flat number for the whole county, which is a
 // poor approximation given how much rent actually varies ZIP to ZIP.
-// VERIFIED live (2026-08-07): HUD separately publishes "Advisory Small
-// Area FMRs" — the same per-ZIP calculation, just not legally binding —
-// for ~600+ metro areas nationally (mandated and non-mandated alike),
-// through an older, undocumented HTML lookup tool rather than the JSON
-// API. No session/cookies needed, just a browser-like User-Agent and a
-// matching Referer header; without those it silently returns an empty
-// response rather than an error.
+// HUD separately publishes "Advisory Small Area FMRs" — the same per-ZIP
+// calculation, just not legally binding — for every metro, mandated and
+// non-mandated alike. "Advisory" means "not legally required for this
+// metro's PHA to use," not "unofficial." The JSON API's smallarea_status
+// flag is kept as the signal for which label applies (see isMandatorySafmr).
 //
-// This is 100% legitimate HUD data (same agency, same methodology) —
-// "Advisory" means "not legally required for this metro's PHA to use,"
-// not "unofficial." The JSON API's smallarea_status flag is kept as the
-// signal for which label applies (see isMandatorySafmr below).
-// HUD's path is per fiscal year (FY2026_code/2026summary_sa.odn, etc.) —
-// built from CURRENT_FISCAL_YEAR so the annual cron follows along. If HUD
-// ever changes the scheme, the "Small Area FMRs" check below fails loudly.
-const SAFMR_HTML_URL = `https://www.huduser.gov/portal/datasets/fmr/fmrs/FY${CURRENT_FISCAL_YEAR}_code/${CURRENT_FISCAL_YEAR}summary_sa.odn`;
+// Through FY2026 this came from an undocumented per-metro HTML lookup tool
+// (FY2026_code/2026summary_sa.odn, one POST per metro). HUD didn't publish
+// an FY2027 version of that tool — VERIFIED 404 on 2026-10-25 — but does
+// publish the whole national table as one spreadsheet each year, linked
+// from https://www.huduser.gov/portal/datasets/fmr.html. One download
+// replaces ~600 scrapes. The filename isn't consistent year to year
+// (FY27_safmrs.xlsx vs fy2026_safmrs.xlsx / fy2026_safmrs_revised.xlsx),
+// so try the known patterns, revised first; --safmr-url= overrides, and
+// --safmr-file= reads a manually downloaded copy if HUD blocks the fetch.
 const SAFMR_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+const SAFMR_XLSX_REFERER = "https://www.huduser.gov/portal/datasets/fmr.html";
 
-function loadMetroCodes(path: string): Record<string, string> {
-  const raw = JSON.parse(readFileSync(path, "utf8"));
-  return raw.metros;
+function safmrXlsxCandidateUrls(year: number): string[] {
+  if (args["safmr-url"]) return [args["safmr-url"]];
+  const yy = String(year).slice(-2);
+  const base = `https://www.huduser.gov/portal/datasets/fmr/fmr${year}`;
+  return [
+    `${base}/fy${year}_safmrs_revised.xlsx`,
+    `${base}/FY${yy}_safmrs_revised.xlsx`,
+    `${base}/fy${year}_safmrs.xlsx`,
+    `${base}/FY${yy}_safmrs.xlsx`
+  ];
 }
 
-async function fetchAdvisorySafmrHtml(metroCode: string, year: number): Promise<string> {
-  const res = await fetch(SAFMR_HTML_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Referer": SAFMR_HTML_URL,
-      "User-Agent": SAFMR_USER_AGENT
-    },
-    body: `metro_code=${encodeURIComponent(metroCode)}&year=${year}`
-  });
-  if (!res.ok) throw new Error(`SAFMR HTML lookup ${metroCode} -> ${res.status}`);
-  const text = await res.text();
-  if (!text.includes("Small Area FMRs")) throw new Error(`SAFMR HTML lookup ${metroCode} returned an unexpected/empty page`);
-  return text;
-}
-
-// Parses rows shaped like:
-//   <TH scope="row"><A HREF="...">53002</A></TH><TD>$860</TD><TD>$960</TD>
-//   <TD>$1,140</TD><TD>$1,410</TD><TD>$1,540</TD>
-// VERIFIED against real responses for Milwaukee-Waukesha, WI MSA and
-// Chicago-Joliet-Naperville, IL (a mandated SAFMR area) — same shape both times.
-function parseSafmrHtmlTable(html: string): Array<{ zip: string; rents: Record<number, number> }> {
-  const rows: Array<{ zip: string; rents: Record<number, number> }> = [];
-  const rowRegex = /<TH scope="row">[\s\S]*?>(\d{5})<\/A><\/TH>\s*((?:<TD>[^<]*<\/TD>\s*){5})/gi;
-  let match: RegExpExecArray | null;
-  while ((match = rowRegex.exec(html))) {
-    const zip = match[1];
-    const cells = [...match[2].matchAll(/<TD>([^<]*)<\/TD>/gi)].map((c) => c[1]);
-    if (cells.length < 5) continue;
-    const rents: Record<number, number> = {};
-    [0, 1, 2, 3, 4].forEach((beds, i) => {
-      const n = Number(cells[i].replace(/[^0-9.]/g, ""));
-      if (Number.isFinite(n) && n > 0) rents[beds] = Math.round(n);
-    });
-    rows.push({ zip, rents });
+async function loadSafmrXlsx(year: number): Promise<ArrayBuffer> {
+  if (args["safmr-file"]) {
+    const b = readFileSync(args["safmr-file"]);
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
   }
-  return rows;
+  const tried: string[] = [];
+  for (const url of safmrXlsxCandidateUrls(year)) {
+    const res = await fetch(url, { headers: { "Referer": SAFMR_XLSX_REFERER, "User-Agent": SAFMR_USER_AGENT } });
+    const buf = await res.arrayBuffer();
+    // An .xlsx is a zip ("PK" magic). Anything else — a 404 page, or the
+    // empty 202 HUD's site sends some non-browser clients — isn't the file.
+    const bytes = new Uint8Array(buf);
+    if (res.ok && bytes[0] === 0x50 && bytes[1] === 0x4b) {
+      console.log(`Loaded SAFMR spreadsheet ${url} (${buf.byteLength} bytes)`);
+      return buf;
+    }
+    tried.push(`${url} -> ${res.status}, ${buf.byteLength} bytes`);
+    await sleep(REQUEST_DELAY_MS);
+  }
+  throw new Error(
+    `No FY${year} SAFMR spreadsheet found. Tried:\n  ${tried.join("\n  ")}\n` +
+    `Check https://www.huduser.gov/portal/datasets/fmr.html for the current link and pass --safmr-url=, ` +
+    `or download it manually and pass --safmr-file=.`
+  );
 }
 
 // Whether SAFMR is legally mandated for this metro (vs merely advisory) —
 // checked via the JSON API's smallarea_status flag, confirmed live: "1"
 // for a mandated area (Cook County, IL), absent entirely for a non-
-// mandated one (Milwaukee) — even though the HTML scraper above returns
-// real per-ZIP numbers for both cases uniformly. If the check itself
+// mandated one (Milwaukee) — even though the spreadsheet lists real
+// per-ZIP numbers for both cases uniformly. If the check itself
 // fails, default to false (don't claim something's mandatory on a guess).
 async function isMandatorySafmr(metroCode: string): Promise<boolean> {
   try {
@@ -392,7 +384,7 @@ async function isMandatorySafmr(metroCode: string): Promise<boolean> {
 //
 // Two passes, in order: county-wide FMRs first (a flat baseline for every
 // ZIP, from the JSON API), then metro Advisory/mandated SAFMRs second
-// (real per-ZIP granularity, from the HTML scraper). Both upsert into the
+// (real per-ZIP granularity, from the national spreadsheet). Both upsert into the
 // same table/unique-constraint, so the second pass's more accurate numbers
 // overwrite the first pass's flat baseline for any ZIP covered by both —
 // ZIPs outside any metro (rural, non-SAFMR-covered) simply keep the flat
@@ -414,7 +406,7 @@ async function main() {
 
   // ---- Phase 1: flat county-wide baseline (JSON API) ----
   if (!ENABLE_PHASE1) {
-    console.log("Phase 1 (flat county baseline) is off by default — pass --enable-phase1 to opt in. Only Phase 2 (metro SAFMR scraper) will run.");
+    console.log("Phase 1 (flat county baseline) is off by default — pass --enable-phase1 to opt in. Only Phase 2 (metro SAFMR spreadsheet) will run.");
   } else {
   const countyToZips = await fetchZipCountyCrosswalk();
   console.log(`Loaded crosswalk: ${countyToZips.size} counties`);
@@ -507,38 +499,42 @@ async function main() {
   console.log(`Phase 1 (county baseline) done. Counties processed: ${countiesProcessed}, ZIPs written: ${zipsWritten}, errors: ${errors}`);
   }
 
-  // ---- Phase 2: real per-ZIP Advisory/mandated SAFMR (HTML scraper) ----
+  // ---- Phase 2: real per-ZIP Advisory/mandated SAFMR (national spreadsheet) ----
   let metroZipsWritten = 0;
   let metrosProcessed = 0;
   let metroErrors = 0;
 
-  const metroCodes = loadMetroCodes(SAFMR_METRO_CODES_PATH);
-  let metroEntries = Object.entries(metroCodes);
-  if (ONLY_METRO) metroEntries = metroEntries.filter(([name]) => name.toLowerCase().includes(ONLY_METRO.toLowerCase()));
-  console.log(`\nPhase 2 starting: ${metroEntries.length} metro areas to scrape.`);
+  // No try/catch: if the spreadsheet can't be loaded or parsed there's
+  // nothing for Phase 2 to do, and failing the whole run loudly beats a
+  // "successful" cron run that quietly wrote nothing.
+  let safmrRows = await parseSafmrXlsx(await loadSafmrXlsx(CURRENT_FISCAL_YEAR));
+  if (ONLY_METRO) safmrRows = safmrRows.filter((r) => r.areaName.toLowerCase().includes(ONLY_METRO.toLowerCase()));
+  const byMetro = new Map<string, { name: string; rows: typeof safmrRows }>();
+  for (const r of safmrRows) {
+    if (!byMetro.has(r.areaCode)) byMetro.set(r.areaCode, { name: r.areaName, rows: [] });
+    byMetro.get(r.areaCode)!.rows.push(r);
+  }
+  console.log(`\nPhase 2 starting: ${safmrRows.length} ZIP rows across ${byMetro.size} metro areas.`);
+  if (!byMetro.size) {
+    console.error(ONLY_METRO ? `No metro names contain "${ONLY_METRO}".` : "SAFMR spreadsheet had no data rows.");
+    metroErrors++;
+  }
 
-  for (const [metroName, metroCode] of metroEntries) {
-    let html: string;
-    try {
-      html = await fetchAdvisorySafmrHtml(metroCode, CURRENT_FISCAL_YEAR);
-    } catch (err) {
-      console.error(`SAFMR HTML fetch failed for ${metroName} (${metroCode}):`, err);
-      metroErrors++;
-      await sleep(REQUEST_DELAY_MS);
-      continue;
-    }
+  // VERIFIED in FY27_safmrs.xlsx (2026-10-25): besides 649 metro areas
+  // ("METRO..." codes) the sheet lists 1,951 non-metro counties
+  // ("NCNTY..."), and those carry real per-ZIP numbers too, not the county
+  // FMR repeated (Fremont County, CO: $1,850-$3,340 4BR by ZIP vs. a $2,230
+  // county FMR in FY27_FMRs.xlsx). SAFMR mandates only ever apply to metro
+  // areas, so non-metro counties are advisory without a mandate lookup.
+  // Write them FIRST: ~3.9k ZIPs appear under both a non-metro county and a
+  // metro, and the last write wins, so those should end up with the metro
+  // row (and its mandated/advisory label).
+  const isNonMetro = (code: string) => code.startsWith("NCNTY");
+  const areaOrder = [...byMetro.entries()].sort(([a], [b]) => Number(isNonMetro(b)) - Number(isNonMetro(a)));
 
-    const zipRows = parseSafmrHtmlTable(html);
-    if (!zipRows.length) {
-      console.error(`No ZIP rows parsed for ${metroName} (${metroCode}) — page shape may have changed.`);
-      metroErrors++;
-      await sleep(REQUEST_DELAY_MS);
-      continue;
-    }
-
-    await sleep(REQUEST_DELAY_MS);
-    const mandated = await isMandatorySafmr(metroCode);
-    const source = mandated ? "hud_safmr_mandatory" : "hud_safmr_advisory";
+  for (const [metroCode, { rows: zipRows }] of areaOrder) {
+    let source = "hud_safmr_advisory";
+    if (!isNonMetro(metroCode) && await isMandatorySafmr(metroCode)) source = "hud_safmr_mandatory";
 
     for (const row of zipRows) {
       const rents = extrapolateBedrooms(row.rents);
@@ -556,7 +552,7 @@ async function main() {
 
     metrosProcessed++;
     if (rowBuffer.length >= 500) metroErrors += await flush(rowBuffer);
-    await sleep(REQUEST_DELAY_MS);
+    if (!isNonMetro(metroCode)) await sleep(REQUEST_DELAY_MS); // only metros hit the HUD API
   }
 
   metroErrors += await flush(rowBuffer);
@@ -579,7 +575,7 @@ async function flush(buffer: Array<any>): Promise<number> {
   // A single upsert command can't apply ON CONFLICT DO UPDATE to the same
   // target row twice, so if the same (zip, beds, year) shows up more than
   // once in this batch — e.g. a ZIP that legitimately appears in more than
-  // one scraped metro area, near an HUD metro-boundary overlap — Postgres
+  // one HUD metro area, near a metro-boundary overlap — Postgres
   // rejects the WHOLE batch, not just the duplicate. Dedupe first, keeping
   // whichever value was seen last.
   const dedupMap = new Map<string, any>();

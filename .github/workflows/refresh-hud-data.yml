@@ -13,7 +13,7 @@ on:
         required: false
         default: ""
       metro:
-        description: "Optional: limit Phase 2 (SAFMR scraper) to metros whose name contains this, e.g. Milwaukee"
+        description: "Optional: limit Phase 2 (SAFMR spreadsheet) to HUD metro areas whose name contains this, e.g. Milwaukee"
         required: false
         default: ""
       enable_phase1:
