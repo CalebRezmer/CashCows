@@ -11,6 +11,13 @@ window.CashCows = window.CashCows || {};
 
 CashCows.paymentStandardApi = (() => {
   const TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days, per spec
+  const STALE_YEAR_RETRY_MS = 24 * 60 * 60 * 1000; // re-check a last-year entry at most daily
+
+  // HUD fiscal years start Oct 1 and are named for the year they end in
+  // (Oct 1, 2026 starts FY2027) — same rule as pipeline/pull-hud-data.ts.
+  function currentFiscalYear(now = new Date()) {
+    return now.getUTCMonth() >= 9 ? now.getUTCFullYear() + 1 : now.getUTCFullYear();
+  }
   const STORAGE_KEY = "cashcows_payment_standards";
 
   const cache = new Map();     // "zip:beds" -> { amount, source, fiscalYear, fetchedAt }
@@ -72,11 +79,12 @@ CashCows.paymentStandardApi = (() => {
   // than collapsing everything non-PHA into one generic "estimate" label.
   function describeSource(row) {
     if (row.pha_name) return `${row.pha_name} (PHA-verified)`;
+    const fy = row.fiscal_year ? ` · FY${row.fiscal_year}` : "";
     switch (row.source) {
-      case "hud_safmr_mandatory": return "HUD Small Area FMR (mandated, per-ZIP)";
-      case "hud_safmr_advisory":  return "HUD Small Area FMR (advisory, per-ZIP)";
-      case "hud_fmr_county":      return "HUD Fair Market Rent (county-wide estimate)";
-      default:                    return "HUD Fair Market Rent (estimate)";
+      case "hud_safmr_mandatory": return `HUD Small Area FMR (mandated, per-ZIP)${fy}`;
+      case "hud_safmr_advisory":  return `HUD Small Area FMR (advisory, per-ZIP)${fy}`;
+      case "hud_fmr_county":      return `HUD Fair Market Rent (county-wide estimate)${fy}`;
+      default:                    return `HUD Fair Market Rent (estimate)${fy}`;
     }
   }
 
@@ -88,7 +96,16 @@ CashCows.paymentStandardApi = (() => {
 
     const k = key(zip, beds);
     const cached = cache.get(k);
-    if (cached && Date.now() - cached.fetchedAt < TTL_MS) return cached;
+    const now = Date.now();
+    if (cached && now - cached.fetchedAt < TTL_MS) {
+      // A cached entry from before HUD's Oct 1 rollover would otherwise
+      // keep showing last year's number for up to the full 30-day TTL.
+      // Keep serving it (never block rendering), but re-check in the
+      // background — throttled, since the server may not have the new
+      // year loaded yet either.
+      const lastYear = cached.fiscalYear != null && cached.fiscalYear < currentFiscalYear();
+      if (!lastYear || now - cached.fetchedAt < STALE_YEAR_RETRY_MS) return cached;
+    }
 
     if (!inFlight.has(k)) {
       inFlight.add(k);
@@ -107,7 +124,7 @@ CashCows.paymentStandardApi = (() => {
         .catch((err) => console.warn("[CashCows] payment-standard API fetch failed:", err))
         .finally(() => inFlight.delete(k));
     }
-    return null;
+    return cached && now - cached.fetchedAt < TTL_MS ? cached : null;
   }
 
   return { get };

@@ -4,9 +4,12 @@
 -- needed for the MVP — this is the whole "API layer" from the spec.
 --
 -- Lookup order: pha_overrides (most recent effective_date) -> payment_standards,
--- itself prioritized hud_safmr_mandatory > hud_safmr_advisory > hud_fmr_county
--- (real per-ZIP data before the flat county-wide fallback), most recent
--- fiscal_year as the tiebreaker within a tier -> empty result set (extension
+-- most recent fiscal_year first, then within a year hud_safmr_mandatory >
+-- hud_safmr_advisory > hud_fmr_county (real per-ZIP data before the flat
+-- county-wide fallback). Year has to come first: with tier first, a ZIP
+-- whose label changed between years (FY26 "mandatory" -> FY27 "advisory",
+-- or a failed mandate lookup during the pull) kept serving last year's
+-- number indefinitely -> empty result set (extension
 -- treats as "no data available"; see paymentStandardApi.js/data.js for what
 -- it does with that — should NOT silently substitute an unrelated ZIP's
 -- local table, that was the whole bug this replaced).
@@ -33,13 +36,13 @@ as $$
     from payment_standards
     where zip_code = p_zip and bedroom_size = p_beds
     order by
+      fiscal_year desc,
       case source
         when 'hud_safmr_mandatory' then 1
         when 'hud_safmr_advisory'  then 2
         when 'hud_fmr_county'      then 3
         else 4
-      end,
-      fiscal_year desc
+      end
     limit 1
   )
   select * from override
