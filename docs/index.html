@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>CashCows: Rental Cashflow Badges for Zillow</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Screen rental properties on Zillow by cashflow, not price. CashCows is a Chrome extension that adds cashflow badges as you scroll, with Section 8 rents by ZIP code.">
+<link rel="canonical" href="https://calebrezmer.github.io/CashCows/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CashCows">
+<meta property="og:url" content="https://calebrezmer.github.io/CashCows/">
+<meta property="og:title" content="CashCows: Rental Cashflow Badges for Zillow">
+<meta property="og:description" content="Screen rental properties on Zillow by cashflow, not price. CashCows is a Chrome extension that adds cashflow badges as you scroll, with Section 8 rents by ZIP code.">
+<meta property="og:image" content="https://calebrezmer.github.io/CashCows/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A dairy cow with a yellow ear tag reading +$330 a month, beside the words Turn Zillow prices into cashflow">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "WebSite",
+   "@id": "https://calebrezmer.github.io/CashCows/#site",
+   "url": "https://calebrezmer.github.io/CashCows/",
+   "name": "CashCows"
+  },
+  {
+   "@type": "SoftwareApplication",
+   "name": "CashCows",
+   "url": "https://calebrezmer.github.io/CashCows/",
+   "image": "https://calebrezmer.github.io/CashCows/icon128.png",
+   "description": "Screen rental properties on Zillow by cashflow, not price. CashCows is a Chrome extension that adds cashflow badges as you scroll, with Section 8 rents by ZIP code.",
+   "applicationCategory": "FinanceApplication",
+   "operatingSystem": "Chrome",
+   "softwareVersion": "1.0.0",
+   "author": {
+    "@type": "Person",
+    "name": "Caleb Rezmer"
+   },
+   "sameAs": "https://github.com/CalebRezmer/CashCows",
+   "installUrl": "https://chromewebstore.google.com/detail/ecniigiellidlhhpejmlfkoghkijhkgd"
+  }
+ ]
+}
+</script>
+<link rel="icon" href="icon128.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Hepta+Slab:wght@800&display=swap">
+<style>
+:root{--ink:#14211a;--grass:#23822f;--deep:#0f4a24;--tag:#ffd02e;--sky:#bfe6f7;--white:#fff;--soft:#4c5a51;--line:#d5ddd6;--red:#c4453c}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--white);color:var(--ink);font:17px/1.55 Figtree,"Segoe UI",sans-serif;color-scheme:light;overflow-x:clip}
+h1,h2{font-family:"Hepta Slab",Rockwell,Georgia,serif;font-weight:800;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,4.5vw,52px)}
+h2{font-size:clamp(28px,3.2vw,40px);max-width:22ch}
+h3{font-size:20px;line-height:1.25;margin:0 0 6px}
+p{margin:0;max-width:62ch}
+img,svg{max-width:100%}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:4px}
+.band{padding:clamp(48px,7vw,92px) max(5vw,16px)}
+.in{max-width:1180px;margin:auto}
+.lead{text-wrap:pretty;font-size:19px;margin-top:16px}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:10px 22px;border:0;border-radius:10px;background:var(--ink);color:#fff;font:600 17px/1.2 Figtree,"Segoe UI",sans-serif;text-decoration:none;cursor:pointer}
+[hidden]{display:none!important}
+.btn:hover{background:var(--deep)}
+
+.quiet,nav a.quiet{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:2px solid currentColor;border-radius:10px;font-weight:600;line-height:1.2;text-decoration:none}
+.quiet:hover,nav a.quiet:hover{background:var(--ink);border-color:var(--ink);color:#fff;text-decoration:none}
+.after{margin-top:28px}.card+.after{margin-top:38px}
+.hero{background:linear-gradient(#8fd0ee,#e6f6fb 78%);position:relative;overflow:hidden}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 26px;padding:14px max(5vw,16px);max-width:calc(1180px + 10vw);margin:auto;position:relative;z-index:3}
+nav a{text-decoration:none;font-weight:600;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover{text-decoration:underline}
+nav .logo{font:800 21px "Hepta Slab",Rockwell,serif;gap:10px;margin-right:auto}
+nav .logo:hover{text-decoration:none}
+.say{position:relative;z-index:3;padding:clamp(24px,4vw,56px) max(5vw,16px) 0;max-width:calc(1180px + 10vw);margin:auto}
+.say>*{max-width:560px}
+.act{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:26px}
+.act a:not(.btn){font-weight:600;min-height:44px;display:inline-flex;align-items:center}
+.scene{position:relative;height:350px;margin-top:-20px}
+.hills{position:absolute;inset:0;width:100%;height:100%;max-width:none}
+.cow{position:absolute;right:max(3vw,calc(50% - 610px));bottom:22px;width:min(47vw,610px);z-index:2}
+.home{position:absolute;width:92px;text-align:center}
+.pill{display:grid;justify-content:center;margin-bottom:5px;perspective:300px}
+.pill b{grid-area:1/1;justify-self:center;border-radius:99px;padding:6px 12px;font-size:16px;line-height:1.2;white-space:nowrap;backface-visibility:hidden;transition:transform .5s}
+.pill .p{background:#fff;color:var(--ink)}
+.pill .c{background:var(--c);color:#fff;transform:rotateX(180deg)}
+.on .p{transform:rotateX(-180deg)}.on .c{transform:none}
+.home svg{display:block;width:100%}
+
+.cases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:44px}
+.case{display:flex;flex-direction:column}
+.case p{color:var(--soft);margin-bottom:18px}
+.bar{height:44px;border-radius:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px;font-weight:600;margin-bottom:8px;background:#dfe6e0;white-space:nowrap}
+.bar.use{background:var(--grass);color:#fff}
+.case button{align-self:flex-start;margin-top:auto;background:none;border:0;padding:0;min-height:44px;font:600 17px Figtree,"Segoe UI",sans-serif;color:#1b6b27;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+.try{background:var(--grass);color:#fff}
+.try .btn:focus-visible,.try :focus-visible{outline-color:var(--tag)}
+.calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:clamp(32px,6vw,88px);align-items:center}
+.ctl{margin-top:28px}
+.ctl label,.ctl legend{display:flex;justify-content:space-between;font-weight:600;padding:0;width:100%}
+.ctl output{font-weight:800;font-size:22px;font-variant-numeric:tabular-nums;line-height:1.2}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--tag);cursor:pointer}
+fieldset{border:0;margin:0;padding:0}
+.beds{display:flex;gap:8px;margin-top:8px}
+.beds label{flex:1;position:relative;justify-content:center}
+.beds input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.beds span{flex:1;text-align:center;line-height:46px;border-radius:8px;background:var(--deep)}
+.beds input:checked+span{background:var(--tag);color:var(--ink)}
+.beds input:focus-visible+span{outline:3px solid #fff;outline-offset:2px}
+.card{background:#fff;color:var(--ink);border-radius:14px;padding:22px 24px;font-size:16px;box-shadow:0 14px 0 rgba(8,48,22,.35)}
+.top{display:flex;justify-content:space-between;gap:16px;margin-bottom:14px}
+.top div:last-child{text-align:right}
+.top strong{display:block;font-size:clamp(26px,3vw,32px);line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+.why{background:#eef3ef;border-radius:8px;padding:10px 12px;font-weight:600}
+dl{margin:0}
+dl div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
+dd{margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+dl .sum{border-top:1px solid var(--line);margin-top:6px;padding-top:8px;font-weight:800}
+.card h3{font-size:16px;margin:16px 0 4px}
+.fine{font-size:14px;color:var(--soft);margin-top:14px}
+
+.field{background:var(--grass);color:#fff;position:relative;padding:0 max(5vw,16px)}
+.field .in{position:relative;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px}
+.waves{position:absolute;inset:0;width:100%;height:100%;max-width:none}
+.stick{position:sticky;top:0;align-self:start;padding:18vh 0 60px}
+.chip{display:inline-flex;align-items:center;gap:10px;background:#fff;color:var(--ink);border-radius:99px;padding:8px 18px 8px 9px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:28px}
+#field{position:relative;height:1500px}
+#field .home{width:var(--w)}#field .pill b{font-size:19px;padding:7px 14px;border:2px solid #fff}
+.shot{overflow-x:auto;margin-top:36px;border:1px solid var(--line);border-radius:14px}
+.shot img{display:block;width:100%;height:auto;min-width:760px}
+.open{background:#bfe6f7}
+.explain{display:grid;grid-template-columns:minmax(0,1fr) 420px 220px;gap:52px;align-items:start}
+.open table{width:100%;border-collapse:separate;border-spacing:0;margin-top:28px;text-align:left;background:#fff;border-radius:14px;padding:14px 14px 14px 18px}
+.open th,.open td{padding:14px 12px 14px 0;vertical-align:top;line-height:1.35;border-top:1px solid var(--line)}
+.open thead td,.open thead th{border:0;font-weight:600}
+.open tbody th{font-weight:800;width:20%}
+.open td:last-child{font-weight:600;padding:15px 14px 14px;width:46%;border-top:0;border-inline:2px solid var(--grass);background:linear-gradient(var(--line),var(--line)) padding-box top/100% 1px no-repeat}
+.open thead th:last-child{background:var(--grass);color:#fff;padding:14px;border-radius:10px 10px 0 0}
+.open tr:last-child td:last-child{border-bottom:2px solid var(--grass);border-radius:0 0 10px 10px}
+.swap{position:relative;z-index:1;background:var(--tag);margin-top:148px;border-radius:14px;padding:22px 24px}
+.swap p{font-size:19px;line-height:1.4}
+.swap strong{display:block;font-weight:800}
+.panel{position:relative}
+.panel img{display:block;width:100%;height:auto;border-radius:18px;box-shadow:0 14px 0 rgba(20,33,26,.16)}
+.ring{position:absolute;left:2%;right:2%;top:44.1%;height:5.4%;border-radius:10px;border:3px solid #e0ac00;background:rgba(255,208,46,.28)}
+.line{position:absolute;top:46.6%;right:-52px;width:calc(52px + 2%);height:4px;background:#e0ac00}
+@media(max-width:1120px){
+ .explain{grid-template-columns:minmax(0,1fr);gap:36px}
+ .panel,.swap{width:100%;max-width:460px;justify-self:center}
+ .swap{margin-top:4px}
+ .line{right:-12px;width:calc(12px + 2%);height:auto;bottom:-72px;background:none;border:solid #e0ac00;border-width:4px 4px 4px 0;border-radius:0 8px 8px 0}
+}
+.data{background:var(--tag)}
+.cities{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px clamp(32px,6vw,88px);margin-top:40px}
+.zip{display:flex;justify-content:space-between;gap:10px;height:44px;align-items:center;padding:0 12px;border-radius:6px;background:var(--ink);color:#fff;font-weight:600;margin-top:8px;white-space:nowrap}
+.data .fine{color:var(--ink)}
+select{width:100%;min-height:48px;margin-top:8px;border:0;border-radius:8px;padding:0 12px;background:var(--deep);color:#fff;font:600 17px Figtree,"Segoe UI",sans-serif}
+.qs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px clamp(32px,6vw,88px);margin-top:36px}
+.hide{background:var(--ink);color:#fff;position:relative;overflow:hidden}
+.hide .spot{position:absolute;inset:0;width:100%;height:100%;max-width:none}
+.big{position:relative;display:flex;align-items:center;justify-content:center;gap:20px;width:fit-content;max-width:100%;margin:auto;padding:26px 44px;border-radius:18px;background:var(--tag);color:var(--ink);font:800 clamp(24px,3.4vw,38px)/1.15 "Hepta Slab",Rockwell,Georgia,serif;text-decoration:none;box-shadow:0 10px 0 #b58c00}
+.big img{flex:none}
+.big:hover{background:#ffdc5e}.big:active{transform:translateY(6px);box-shadow:0 4px 0 #b58c00}
+.hide :focus-visible{outline-color:#fff}
+footer{background:var(--deep);color:#fff;padding:32px max(5vw,16px);font-size:15px}
+footer .in{display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between}
+.contact{flex-basis:100%;max-width:none;font-size:19px;font-weight:600}
+footer a{margin-right:22px;display:inline-block;padding:10px 0}
+
+@media(max-width:860px){
+ .cases,.calc,.qs,.cities,.field .in{grid-template-columns:minmax(0,1fr)}
+.field .in{display:block}
+ .stick{display:contents}.stick h2{padding-top:28px}
+ .chip{margin:20px 0 24px;position:sticky;top:12px;z-index:2}
+ #field{height:1750px}
+ .scene{height:390px;margin-top:0}
+ .cow{width:min(78vw,480px);right:-14px;bottom:14px}
+}
+@media(max-width:520px){
+ nav a:not(.logo):not(.keep){display:none}
+ .big{padding:22px 24px;gap:16px}
+ .scene .home{width:74px}.h1{bottom:92px!important}.h2{bottom:225px!important}.h3{display:none}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pill b{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <nav aria-label="Main">
+    <a class="logo" href="#top" id="top"><img src="icon128.png" alt="" width="42" height="42">CashCows</a>
+    <a href="#see">See it work</a>
+    <a href="#data">Rent data</a>
+    <a href="#try">Try the numbers</a>
+    <a class="keep quiet" href="https://chromewebstore.google.com/detail/ecniigiellidlhhpejmlfkoghkijhkgd">Install</a>
+  </nav>
+  <div class="say">
+    <h1>Turn Zillow prices into cashflow</h1>
+    <p class="lead">A Chrome extension that shows rental cashflow right on your Zillow search. Screen homes as you scroll, for Section 8 or market-rate deals.</p>
+    <div class="act"><a class="btn" href="https://chromewebstore.google.com/detail/ecniigiellidlhhpejmlfkoghkijhkgd">Install CashCows</a><a href="#see">See it work</a></div>
+  </div>
+  <div class="scene" role="img" aria-label="A black and white dairy cow in a pasture with a yellow ear tag reading plus 330 dollars. On the hills behind, house price tags turn into cashflow badges.">
+    <svg class="hills" viewBox="0 0 1200 350" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="g1" x2="0" y2="1"><stop stop-color="#a9d9a0"/><stop offset="1" stop-color="#7fc47b"/></linearGradient>
+        <linearGradient id="g2" x2="0" y2="1"><stop stop-color="#6dbb62"/><stop offset="1" stop-color="#3f9c45"/></linearGradient>
+        <linearGradient id="g3" x2="0" y2="1"><stop stop-color="#3c9b40"/><stop offset="1" stop-color="#23822f"/></linearGradient>
+      </defs>
+      <path fill="url(#g1)" d="M0 110C180 40 360 60 560 110S980 30 1200 70V350H0Z"/>
+      <path fill="url(#g2)" d="M0 180C220 110 420 150 640 190S1020 130 1200 160V350H0Z"/>
+      <path fill="url(#g3)" d="M0 270C260 215 520 250 760 262S1080 240 1200 232V350H0Z"/>
+    </svg>
+    <div id="homes" aria-hidden="true"></div>
+    <svg class="cow" viewBox="0 0 530 385" aria-hidden="true">
+      <defs>
+        <clipPath id="cb"><path id="bodyp" d="M150 112C200 96 380 100 440 110C478 118 488 158 484 208C482 250 464 270 440 272C380 284 270 286 200 274C158 268 138 236 128 196L96 140L122 60C134 84 142 100 150 112Z"/></clipPath>
+        <clipPath id="ch"><path d="M122 44C102 34 84 44 76 60L32 112C18 130 24 152 46 154C64 156 78 148 90 138L128 114C146 96 142 58 122 44Z"/></clipPath>
+      </defs>
+      <ellipse cx="310" cy="370" rx="200" ry="13" fill="#176324"/>
+      <g fill="#c9d2cc"><path d="M222 255h32l-5 108h-22z"/><path d="M394 250h34l-4 113h-23z"/></g>
+      <g fill="#101a14"><path d="M226 348h24l2 19h-28z"/><path d="M400 348h25l2 19h-29z"/></g>
+      <path d="M478 124C512 140 508 200 502 246" fill="none" stroke="#dfe6e0" stroke-width="9" stroke-linecap="round"/>
+      <path d="M502 238c14 18 12 42-4 58c-14-16-14-40 4-58z" fill="#16211a"/>
+      <path d="M352 268c4 34 56 36 64 0z" fill="#f2a9a5"/><path d="M364 288v14M392 290v14" stroke="#e28c89" stroke-width="8" stroke-linecap="round"/>
+      <use href="#bodyp" fill="#fff"/>
+      <g clip-path="url(#cb)">
+        <path d="M80 40h70c30 40 46 74 36 112c-8 30-34 30-50 62l-60-40z" fill="#16211a"/>
+        <path d="M236 88c50-8 96 0 104 34c6 30-20 34-28 62c-10 30-48 30-62 4c-14-28-46-66-14-100z" fill="#16211a"/>
+        <path d="M410 90h90v110c-26 12-50 0-54-28c-4-30-46-46-36-82z" fill="#16211a"/>
+        <path d="M352 290c-6-30 10-52 34-50s36 24 30 52z" fill="#16211a"/>
+        <path d="M120 226C200 262 380 262 490 214V300H120Z" fill="#0f4a24" opacity=".16"/>
+      </g>
+      <path d="M172 252h36l-6 114h-24z" fill="#fff"/><path d="M196 262h12l-6 104h-10z" fill="#d3dbd5"/>
+      <path d="M436 236c22 0 42-8 44-18c4 40-10 60-12 88l-2 60h-25l-3-58c-2-28-12-46-2-72z" fill="#fff"/><path d="M470 256c-4 20-6 34-7 50l-3 60h8l4-60c2-18 8-34 8-50z" fill="#d3dbd5"/>
+      <g fill="#101a14"><path d="M176 349h27l2 20h-31z"/><path d="M440 349h27l2 20h-31z"/></g>
+      <path d="M104 44C92 34 88 20 94 6c4 14 14 22 28 32z" fill="#e9dcb8"/>
+      <g clip-path="url(#ch)">
+        <path d="M0 0h200v200H0z" fill="#16211a"/>
+        <path d="M100 30C84 60 60 84 20 120L10 80L70 30Z" fill="#fff"/>
+        <path d="M10 118C40 112 62 126 66 164H0z" fill="#f2b3ad"/>
+      </g>
+      <ellipse cx="38" cy="128" rx="4" ry="6" transform="rotate(40 38 128)" fill="#8c4a48"/>
+      <path d="M34 144c8 3 16 2 24-3" fill="none" stroke="#8c4a48" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="93" cy="82" r="7.5" fill="#fff"/><circle cx="91" cy="83" r="5" fill="#101a14"/>
+      <path d="M120 54C140 34 172 38 186 58C170 76 142 82 124 72Z" fill="#26362c"/><path d="M132 58c14-10 30-8 42 2c-12 8-28 10-40 6z" fill="#d99792"/>
+      <path d="M152 66l34 20v66q0 8-8 8h-66q-8 0-8-8V94q0-8 8-8h14z" transform="translate(18 0)" fill="#ffd02e"/>
+      <path d="M122 152h82v2q0 6-8 6h-66q-8 0-8-6z" fill="#d9a800"/>
+      <circle cx="166" cy="80" r="5" fill="#14211a"/>
+      <text x="163" y="126" text-anchor="middle" font-family="Figtree,Segoe UI,sans-serif" font-weight="800" font-size="25" fill="#14211a">+$330</text>
+      <text x="163" y="144" text-anchor="middle" font-family="Figtree,Segoe UI,sans-serif" font-weight="600" font-size="15" fill="#14211a">a month</text>
+    </svg>
+  </div>
+</header>
+
+<main>
+<section class="field" id="see">
+  <svg class="waves" viewBox="0 0 1200 1500" preserveAspectRatio="none" aria-hidden="true"><path fill="#1f772b" d="M0 260C300 170 620 330 1200 210V1500H0Z"/><path fill="#1b6c27" d="M0 640C400 760 760 560 1200 680V1500H0Z"/><path fill="#176123" d="M0 1080C360 980 820 1170 1200 1040V1500H0Z"/></svg>
+  <div class="in">
+    <div class="stick">
+      <h2>As you scroll listings, CashCows swaps prices for cashflow badges</h2>
+      <div class="chip"><img src="icon128.png" alt="" width="30" height="30"><span id="count"></span></div>
+    </div>
+    <div id="field" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="band"><div class="in">
+  <h2>Shown on a real Zillow search</h2>
+  <p class="lead">26 homes, and you can see which ones are worth opening before you click any of them.</p>
+  <div class="shot" tabindex="0" role="region" aria-label="Screenshot of CashCows on a Zillow search"><img src="app-search.jpg" width="1276" height="618" loading="lazy" alt="A Zillow search with CashCows running. Map pins show monthly cashflow such as +$235 and −$40 in place of prices, a counter reads 26 of 26 analyzed, and each listing card has a cashflow badge beside its price."></div>
+  <p class="after"><a class="quiet" href="https://chromewebstore.google.com/detail/ecniigiellidlhhpejmlfkoghkijhkgd">Add to Chrome</a></p>
+</div></section>
+
+<section class="band open"><div class="in">
+  <div class="explain">
+    <div>
+      <h2>Open a home to see why</h2>
+      <p class="lead">The badge is a quick estimate. Open the property card and CashCows gets more from Zillow, then updates the numbers.</p>
+      <table>
+        <thead><tr><td></td><th scope="col">On the badge</th><th scope="col">Once it's open</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Rent</th><td>Section 8 rent</td><td>The lower of Section 8 and market rent</td></tr>
+          <tr><th scope="row">Taxes</th><td>Area average</td><td>The home's own tax history</td></tr>
+          <tr><th scope="row">Result</th><td>Monthly cashflow</td><td>Cashflow, return and every expense</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <img src="app-panel.png" width="789" height="881" loading="lazy" alt="The CashCows panel on an open Zillow listing: +$435 a month and a 22.6% cash-on-cash return, with Section 8 rent of $1,330 beside market rent of $1,614 and each expense listed below.">
+      <i class="line"></i><i class="ring"></i>
+    </div>
+    <div class="swap"><p><strong>Not planning on Section 8?</strong> Switch the panel to market rent.</p></div>
+  </div>
+</div></section>
+
+<section class="band data" id="data"><div class="in">
+  <h2>Local rent data, pulled for you</h2>
+  <p class="lead">What a voucher pays can change from one ZIP code to the next. CashCows pulls HUD's Small Area Fair Market Rents (SAFMRs), the ZIP-level figures local housing authorities use to set their payment standards, and matches them to each home's ZIP code and bedroom count.</p>
+  <div class="cities">
+    <div><h3>Cleveland</h3><div class="zip" style="width:43.0%"><span>44103</span><span>$1,380</span></div><div class="zip" style="width:76.0%"><span>44113</span><span>$2,440</span></div></div>
+    <div><h3>Atlanta</h3><div class="zip" style="width:48.6%"><span>30310</span><span>$1,560</span></div><div class="zip" style="width:82.6%"><span>30307</span><span>$2,650</span></div></div>
+    <div><h3>Dallas</h3><div class="zip" style="width:51.1%"><span>75216</span><span>$1,640</span></div><div class="zip" style="width:100.0%"><span>75204</span><span>$3,210</span></div></div>
+    <div><h3>Philadelphia</h3><div class="zip" style="width:56.1%"><span>19140</span><span>$1,800</span></div><div class="zip" style="width:96.6%"><span>19130</span><span>$3,100</span></div></div>
+  </div>
+  <p class="fine">Three-bedroom SAFMRs, HUD fiscal year 2027. Each city shows two of its ZIP codes. A local housing authority can set its own payment standard above or below these.</p>
+</div></section>
+
+<section class="band" id="rent"><div class="in">
+  <h2>The math behind the badge</h2>
+  <p class="lead">A voucher has a ceiling: the payment standard minus a utility allowance. The market has its own limit. When both are known, CashCows runs the numbers on whichever is lower.</p>
+  <div class="cases" id="cases">
+    <div class="case"><h3>The market pays more</h3><p>A voucher won't reach the going rent, so the voucher sets your number.</p>
+      <div class="bar use" style="width:88.3%"><span>Voucher</span><span>$1,590</span></div>
+      <div class="bar" style="width:100.0%"><span>Market</span><span>$1,800</span></div>
+      <button type="button" data-price="115000" data-market="1800">Run a $115,000 example</button></div>
+    <div class="case"><h3>The two agree</h3><p>The voucher covers about what the home would rent for anyway.</p>
+      <div class="bar" style="width:88.3%"><span>Voucher</span><span>$1,590</span></div>
+      <div class="bar use" style="width:86.7%"><span>Market</span><span>$1,560</span></div>
+      <button type="button" data-price="132500" data-market="1560">Run a $132,500 example</button></div>
+    <div class="case"><h3>The voucher pays more</h3><p>The housing authority won't approve rent far above similar homes, so the market sets it.</p>
+      <div class="bar" style="width:88.3%"><span>Voucher</span><span>$1,590</span></div>
+      <div class="bar use" style="width:66.7%"><span>Market</span><span>$1,200</span></div>
+      <button type="button" data-price="95000" data-market="1200">Run a $95,000 example</button></div>
+  </div>
+</div></section>
+
+<section class="band try" id="try"><div class="in calc">
+  <div>
+    <h2>Section 8 cashflow calculator</h2>
+    <p class="lead">This is the same math the extension runs. On Zillow, the inputs are filled in from the listing.</p>
+    <div class="ctl"><label for="zip">ZIP code</label><select id="zip"></select></div>
+    <div class="ctl"><label for="price">Price <output id="priceO" for="price"></output></label><input type="range" id="price" min="50000" max="300000" step="2500" value="120000"></div>
+    <div class="ctl"><label for="market">Market rent <output id="marketO" for="market"></output></label><input type="range" id="market" min="700" max="2600" step="5" value="1650"></div>
+    <fieldset class="ctl"><legend>Bedrooms</legend><div class="beds" id="beds"></div></fieldset>
+  </div>
+  <div>
+  <div class="card">
+    <div class="top"><div>Cashflow<strong id="cf"></strong></div><div>Cash-on-cash<strong id="coc"></strong></div></div>
+    <p class="why" id="why" aria-live="polite"></p>
+    <h3>Rent</h3><dl id="rentL"></dl>
+    <h3>Expenses</h3><dl id="expL"></dl>
+    <p class="fine">Estimates only, not financial advice. Repairs and rehab aren't included.</p>
+  </div>
+  <p class="after"><a class="quiet" href="https://chromewebstore.google.com/detail/ecniigiellidlhhpejmlfkoghkijhkgd">Add to Chrome</a></p>
+  </div>
+</div></section>
+
+<section class="band faq" id="questions"><div class="in">
+  <h2>Section 8 rent questions</h2>
+  <div class="qs">
+    <div><h3>What is a Section 8 payment standard?</h3><p>It's the most a housing authority will normally count toward rent and utilities for a home of a given size. It's based on HUD's Fair Market Rents, and in many metros it's set by ZIP code using Small Area Fair Market Rents. <a href="https://www.huduser.gov/portal/datasets/fmr.html">See HUD's rent data</a>.</p></div>
+    <div><h3>How much rent can I charge a voucher tenant?</h3><p>As a starting estimate, take the payment standard and subtract the utilities the tenant pays. The housing authority also checks that the rent is reasonable next to similar homes nearby, so a high payment standard doesn't guarantee a high rent.</p></div>
+    <div><h3>How is the cashflow worked out?</h3><p>CashCows starts with the lower of the two rents, then subtracts the mortgage, property tax, insurance, vacancy, maintenance and management. It assumes 25% down at 7.25% over 30 years.</p></div>
+    <div><h3>Which areas does it cover?</h3><p>It looks up HUD rent figures by ZIP code for metro areas across the country. If a ZIP code has no figure on file, CashCows leaves it blank instead of guessing.</p></div>
+  </div>
+</div></section>
+
+<section class="band hide" id="install">
+  <svg class="spot" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#1f3027" d="M860-40c120-20 260 10 380 40v230c-90 40-170-10-210-70s-250-90-170-200zM-60 420c80-50 190-20 220 60s-60 100-40 180H-60zM560 520c70-40 190-20 230 40s-20 90-40 90H540c-20-40-30-100 20-130z"/></svg>
+  <a class="big" href="https://chromewebstore.google.com/detail/ecniigiellidlhhpejmlfkoghkijhkgd"><img src="icon128.png" alt="" width="64" height="64">Add CashCows to Chrome</a>
+</section>
+</main>
+
+<footer><div class="in">
+  <p class="contact">Questions or feature requests? Email <a href="mailto:cmrezmer@gmail.com">cmrezmer@gmail.com</a></p>
+  <p>CashCows is independent and isn't affiliated with Zillow or HUD. Payment standards come from public HUD and housing authority data.</p>
+  <div><a href="privacy.html">Privacy</a><a href="https://github.com/CalebRezmer/CashCows">GitHub</a></div>
+</div></footer>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const usd = n => "$" + Math.round(n).toLocaleString("en-US");
+const sign = n => (n < 0 ? "−" : "+") + usd(Math.abs(n));
+
+// Mirrors src/engine.js and src/data.js. Keep these in step when they change.
+const AREAS = {   // HUD FY2027 SAFMRs for 1-4 bedrooms, state average tax rate
+  "44106": ["Cleveland", [1180,1430,1830,1970], .0153],
+  "44103": ["Cleveland", [890,1080,1380,1490], .0153],
+  "30310": ["Atlanta", [1200,1310,1560,1880], .0083],
+  "75216": ["Dallas", [1100,1300,1640,2080], .016],
+  "38106": ["Memphis", [990,1080,1430,1640], .0056],
+  "19140": ["Philadelphia", [1260,1510,1800,1980], .0149]
+};
+const RATE = .0725, DOWN = .25, CLOSING = .03, INS = .006;
+function run(price, zip, br, market) {
+  const standard = AREAS[zip][1][br - 1], ceiling = standard - (120 + 40 * br);
+  const rent = Math.min(ceiling, market), gap = ceiling - market;
+  const r = RATE / 12, k = (1 + r) ** 360;
+  const pi = price * (1 - DOWN) * r * k / (k - 1);
+  const taxes = price * AREAS[zip][2] / 12, ins = price * INS / 12, vm = rent * .15, mgmt = rent * .1;
+  const cf = rent - (pi + taxes + ins + vm + mgmt);
+  return {standard, ceiling, rent, gap, pi, taxes, ins, vm, mgmt, cashflow: Math.round(cf / 5) * 5,
+          coc: cf * 12 / (price * (DOWN + CLOSING))};
+}
+// Same red, yellow, green scale as the extension's badges.
+function color(cf) {
+  const S = [[196,69,60],[217,168,46],[46,125,70]], t = Math.max(0, Math.min(2, cf / 100)), i = Math.min(1, Math.floor(t));
+  return `rgb(${S[i].map((c, n) => Math.round(c + (S[i + 1][n] - c) * (t - i)))})`;
+}
+window.cashcowsRun = run;
+
+$("cases").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+    $("price").value = b.dataset.price; $("market").value = b.dataset.market; $("bed3").checked = true; $("zip").value = "44106";
+  draw(); $("try").scrollIntoView();
+};
+
+$("zip").innerHTML = Object.entries(AREAS).map(([z, a]) => `<option value="${z}">${z}, ${a[0]}</option>`).join("");
+$("zip").value = "44106";
+$("beds").innerHTML = [1,2,3,4].map(b => `<label for="bed${b}"><input type="radio" name="beds" id="bed${b}" value="${b}"${b === 3 ? " checked" : ""}><span>${b}</span></label>`).join("");
+const row = ([l, v, c]) => `<div class="${c || ""}"><dt>${l}</dt><dd>${v}</dd></div>`;
+function draw() {
+  const price = +$("price").value, market = +$("market").value, br = +document.querySelector("[name=beds]:checked").value;
+  const x = run(price, $("zip").value, br, market);
+  $("priceO").textContent = usd(price); $("marketO").textContent = usd(market);
+  $("cf").textContent = sign(x.cashflow) + "/mo"; $("cf").style.color = x.cashflow < 0 ? "#c4453c" : "#2e7d46";
+  $("coc").textContent = (x.coc * 100).toFixed(1).replace(/^-0\.0$/, "0.0").replace("-", "−") + "%";
+  $("coc").style.color = x.coc < 0 ? "#c4453c" : "#2e7d46";
+  $("why").textContent = x.gap === 0 ? "Voucher and market rent are the same."
+    : x.gap < 0 ? `Market rent is ${usd(-x.gap)} above the voucher. Using the voucher rent.`
+    : `Market rent is ${usd(x.gap)} below the voucher. Using the market rent.`;
+  $("rentL").innerHTML = [["Payment standard", usd(x.standard)], ["Voucher rent, after utilities", usd(x.ceiling)], ["Market rent", usd(market)], ["Rent used", usd(x.rent), "sum"]].map(row).join("");
+  $("expL").innerHTML = [["Mortgage (25% down, 7.25%)", "−" + usd(x.pi)], ["Taxes (estimated)", "−" + usd(x.taxes)], ["Insurance", "−" + usd(x.ins)], ["Vacancy and maintenance (15%)", "−" + usd(x.vm)], ["Management (10%)", "−" + usd(x.mgmt)]].map(row).join("");
+}
+$("try").addEventListener("input", draw);
+draw();
+
+// Example homes. Each badge is worked out by run(), like a search badge.
+const LOOKS = [["#f7f1e2","#8a3b32"],["#fff","#14211a"],["#f3d9a8","#0f3a1e"],["#d9e6ee","#33506b"]];
+const home = ([price, l, y, w], i, side) => {
+  const cf = run(price, "44106", 3, 9999).cashflow, [wall, roof] = LOOKS[i % 4];
+  return `<div class="home h${i + 1}" style="left:min(${l}%,calc(100% - var(--w)));${side}:${y};--w:${w || 92}px;--c:${color(cf)}"><div class="pill"><b class="p">$${Math.round(price / 1000)}K</b><b class="c">${sign(cf)}</b></div><svg viewBox="0 0 92 62"><path fill="${wall}" d="M12 28h68v34H12z"/><path fill="#14211a" opacity=".14" d="M58 28h22v34H58z"/><path fill="${roof}" d="M4 31L46 2l42 29z"/><path fill="${roof}" d="M40 42h13v20H40z"/><path fill="#8fd0ee" d="M20 38h12v11H20zM62 38h11v11H62z"/></svg></div>`;
+};
+$("homes").innerHTML = [[130000,5,"150px"],[165000,20,"196px"],[115000,35,"146px"]].map((h, i) => home(h, i, "bottom")).join("");
+const FIELD = [[125000,8,"3%",110],[145000,58,"6%",116],[95000,30,"15%",120],[170000,70,"20%",118],[110000,4,"27%",124],[139900,46,"32%",122],
+  [85000,68,"42%",128],[155000,14,"46%",126],[119900,42,"55%",130],[180000,70,"62%",128],[100000,6,"66%",134],[134900,38,"76%",132],[75000,66,"82%",138],[150000,8,"87%",136]];
+$("field").innerHTML = FIELD.map((h, i) => home(h, i, "top")).join("");
+// Swap a price for its badge once the house passes 60% of the way down the screen.
+const fieldHomes = [...document.querySelectorAll("#field .home")];
+function reveal() {
+  for (const h of fieldHomes) if (h.getBoundingClientRect().top < innerHeight * .6) h.classList.add("on");
+  $("count").textContent = `${fieldHomes.filter(h => h.classList.contains("on")).length} of ${fieldHomes.length} analyzed`;
+}
+addEventListener("scroll", reveal, {passive: true});
+addEventListener("resize", reveal);
+reveal();
+document.querySelectorAll("#homes .home").forEach((h, i) => setTimeout(() => h.classList.add("on"), 900 + i * 450));
+}
+</script>
+</body>
+</html>
