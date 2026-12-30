@@ -22,6 +22,11 @@ returns table (
 )
 language sql
 stable
+-- Runs as the function owner because the public key has no direct access to
+-- the tables (see schema.sql). Keep this here: "create or replace" resets it
+-- to invoker when omitted, and every ZIP lookup would then be denied.
+security definer
+set search_path = public
 as $$
   with override as (
     select payment_standard, source, pha_name,
@@ -51,3 +56,5 @@ as $$
   where not exists (select 1 from override)
   limit 1;
 $$;
+
+grant execute on function get_payment_standard(text, smallint) to anon, authenticated;

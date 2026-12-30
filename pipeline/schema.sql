@@ -26,3 +26,10 @@ create table if not exists pha_overrides (
 
 create index if not exists idx_ps_zip on payment_standards (zip_code);
 create index if not exists idx_override_zip on pha_overrides (zip_code);
+
+-- The publishable key ships inside the extension, so treat it as public: it
+-- may call get_payment_standard() (lookup-function.sql) and nothing else.
+-- The pipeline writes with the service role key, which this does not affect.
+alter table payment_standards enable row level security;
+alter table pha_overrides enable row level security;
+revoke all on payment_standards, pha_overrides from public, anon, authenticated;
