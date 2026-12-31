@@ -74,7 +74,7 @@ a{color:inherit}
 .quiet:hover,nav a.quiet:hover{background:var(--ink);border-color:var(--ink);color:#fff;text-decoration:none}
 .after{margin-top:28px}.card+.after{margin-top:38px}
 .hero{background:linear-gradient(#8fd0ee,#e6f6fb 78%);position:relative;overflow:hidden}
-nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 26px;padding:14px max(5vw,16px);max-width:calc(1180px + 10vw);margin:auto;position:relative;z-index:3}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 26px;padding:14px max(5vw,16px);max-width:calc(1180px + 10vw);margin:auto;position:relative;z-index:4}
 nav a{text-decoration:none;font-weight:600;min-height:44px;display:inline-flex;align-items:center}
 nav a:hover{text-decoration:underline}
 nav .logo{font:800 21px "Hepta Slab",Rockwell,serif;gap:10px;margin-right:auto}
@@ -191,6 +191,18 @@ footer a{margin-right:22px;display:inline-block;padding:10px 0}
  .scene .home{width:74px}.scene .h2{left:20%!important}.h1{bottom:92px!important}.h2{bottom:225px!important}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pill b{transition:none}}
+.blogs{position:relative}
+.blogs summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:600;cursor:pointer;list-style:none}
+.blogs summary::-webkit-details-marker{display:none}
+.blogs summary::after{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.blogs[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.blogs summary:hover{text-decoration:underline}
+.blogs div{position:absolute;top:100%;right:0;z-index:5;min-width:290px;margin-top:6px;padding:8px;border-radius:12px;background:#fff;box-shadow:0 10px 30px rgba(20,33,26,.22)}
+.blogs div a{display:block;padding:10px 14px;border-radius:8px;line-height:1.3}
+.blogs div a:hover{background:#eef3ef;text-decoration:none}
+.blogs div a[aria-current]{background:#fff3bf}
+.blogs small{display:block;font-size:14px;font-weight:400;color:var(--soft)}
+@media(max-width:520px){nav{flex-wrap:nowrap;column-gap:14px}nav .logo{font-size:18px;gap:8px}nav .logo img{width:34px;height:34px}nav a.quiet{padding:8px 12px}.blogs{position:static}.blogs div{right:16px;margin-top:0}}
 </style>
 </head>
 <body>
@@ -201,7 +213,7 @@ footer a{margin-right:22px;display:inline-block;padding:10px 0}
     <a href="#see">See it work</a>
     <a href="#data">Rent data</a>
     <a href="#try">Try the numbers</a>
-    <a href="cleveland-section-8-payment-standards.html">Cleveland rents</a>
+    <details class="blogs"><summary>Blogs</summary><div><a class="keep" href="cleveland-section-8-payment-standards.html">Cleveland<small>Section 8 rents by ZIP code, 2026</small></a><a class="keep" href="milwaukee-section-8-payment-standards.html">Milwaukee<small>Section 8 rents by ZIP code, 2027</small></a></div></details>
     <a class="keep quiet" href="https://chromewebstore.google.com/detail/ecniigiellidlhhpejmlfkoghkijhkgd">Install</a>
   </nav>
   <div class="say">
@@ -461,6 +473,14 @@ addEventListener("scroll", reveal, {passive: true});
 addEventListener("resize", reveal);
 reveal();
 document.querySelectorAll("#homes .home").forEach((h, i) => setTimeout(() => h.classList.add("on"), 900 + i * 450));
+}
+</script>
+<script>
+{
+// Close the Blogs menu on an outside click or Escape.
+const menu = document.querySelector(".blogs");
+document.addEventListener("click", e => { if (!menu.contains(e.target)) menu.open = false; });
+menu.addEventListener("keydown", e => { if (e.key === "Escape") { menu.open = false; menu.querySelector("summary").focus(); } });
 }
 </script>
 </body>

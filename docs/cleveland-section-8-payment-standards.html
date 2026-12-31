@@ -57,7 +57,7 @@ a{color:inherit}
 .quiet,nav a.quiet{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:2px solid currentColor;border-radius:10px;font-weight:600;line-height:1.2;text-decoration:none}
 .quiet:hover,nav a.quiet:hover{background:var(--ink);border-color:var(--ink);color:#fff;text-decoration:none}
 .after{margin-top:28px}.card+.after{margin-top:38px}
-nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 26px;padding:14px max(5vw,16px);max-width:calc(1180px + 10vw);margin:auto;position:relative;z-index:3}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 26px;padding:14px max(5vw,16px);max-width:calc(1180px + 10vw);margin:auto;position:relative;z-index:4}
 nav a{text-decoration:none;font-weight:600;min-height:44px;display:inline-flex;align-items:center}
 nav a:hover{text-decoration:underline}
 nav .logo{font:800 21px "Hepta Slab",Rockwell,serif;gap:10px;margin-right:auto}
@@ -75,11 +75,6 @@ footer .in{display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-betwe
 .contact{flex-basis:100%;max-width:none;font-size:19px;font-weight:600}
 footer a{margin-right:22px;display:inline-block;padding:10px 0}
 .hero{background:linear-gradient(#8fd0ee,#e6f6fb)}
-.tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px max(5vw,16px) 0;max-width:calc(1180px + 10vw);margin:auto;font-weight:600}
-.tabs span{margin-right:8px}
-.tabs a{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border-radius:10px;background:rgba(255,255,255,.55);text-decoration:none}
-.tabs a:hover{background:#fff}
-.tabs a[aria-current]{background:var(--ink);color:#fff}
 .look{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:clamp(32px,6vw,88px);align-items:center;padding:clamp(24px,4vw,56px) max(5vw,16px) clamp(48px,6vw,80px);max-width:calc(1180px + 10vw);margin:auto}
 .tool{background:#fff;border-radius:14px;padding:22px 24px;box-shadow:0 14px 0 rgba(20,33,26,.16)}
 .tool label.t,.tool legend{font-weight:600;padding:0}
@@ -114,6 +109,18 @@ tr.on>*{background:#fff3bf!important}
 @media(max-width:520px){.big{padding:22px 24px;gap:16px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .cta{position:relative;text-align:center}.cta h2,.cta .lead{margin-inline:auto}.cta .big{margin-top:32px}
+.blogs{position:relative}
+.blogs summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:600;cursor:pointer;list-style:none}
+.blogs summary::-webkit-details-marker{display:none}
+.blogs summary::after{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.blogs[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.blogs summary:hover{text-decoration:underline}
+.blogs div{position:absolute;top:100%;right:0;z-index:5;min-width:290px;margin-top:6px;padding:8px;border-radius:12px;background:#fff;box-shadow:0 10px 30px rgba(20,33,26,.22)}
+.blogs div a{display:block;padding:10px 14px;border-radius:8px;line-height:1.3}
+.blogs div a:hover{background:#eef3ef;text-decoration:none}
+.blogs div a[aria-current]{background:#fff3bf}
+.blogs small{display:block;font-size:14px;font-weight:400;color:var(--soft)}
+@media(max-width:520px){nav{flex-wrap:nowrap;column-gap:14px}nav .logo{font-size:18px;gap:8px}nav .logo img{width:34px;height:34px}nav a.quiet{padding:8px 12px}.blogs{position:static}.blogs div{right:16px;margin-top:0}}
 </style>
 </head>
 <body>
@@ -123,9 +130,9 @@ tr.on>*{background:#fff3bf!important}
     <a class="logo" href="./"><img src="icon128.png" alt="" width="42" height="42">CashCows</a>
     <a href="#table">All ZIP codes</a>
     <a href="#hud">Compared with HUD</a>
+    <details class="blogs"><summary>Blogs</summary><div><a class="keep" href="cleveland-section-8-payment-standards.html" aria-current="page">Cleveland<small>Section 8 rents by ZIP code, 2026</small></a><a class="keep" href="milwaukee-section-8-payment-standards.html">Milwaukee<small>Section 8 rents by ZIP code, 2027</small></a></div></details>
     <a class="keep quiet" href="https://chromewebstore.google.com/detail/ecniigiellidlhhpejmlfkoghkijhkgd">Install</a>
   </nav>
-  <div class="tabs" role="navigation" aria-label="Rents by city"><span>Rents by city</span><a href="cleveland-section-8-payment-standards.html" aria-current="page">Cleveland</a></div>
   <div class="look">
     <div>
       <h1>Cleveland Section 8 payment standards by ZIP code</h1>
@@ -252,6 +259,14 @@ function show() {
 }
 document.querySelector(".tool").addEventListener("change", show);
 show();
+}
+</script>
+<script>
+{
+// Close the Blogs menu on an outside click or Escape.
+const menu = document.querySelector(".blogs");
+document.addEventListener("click", e => { if (!menu.contains(e.target)) menu.open = false; });
+menu.addEventListener("keydown", e => { if (e.key === "Escape") { menu.open = false; menu.querySelector("summary").focus(); } });
 }
 </script>
 </body>
