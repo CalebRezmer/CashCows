@@ -201,6 +201,7 @@ footer a{margin-right:22px;display:inline-block;padding:10px 0}
     <a href="#see">See it work</a>
     <a href="#data">Rent data</a>
     <a href="#try">Try the numbers</a>
+    <a href="cleveland-section-8-payment-standards.html">Cleveland rents</a>
     <a class="keep quiet" href="https://chromewebstore.google.com/detail/ecniigiellidlhhpejmlfkoghkijhkgd">Install</a>
   </nav>
   <div class="say">
@@ -304,14 +305,15 @@ footer a{margin-right:22px;display:inline-block;padding:10px 0}
 
 <section class="band data" id="data"><div class="in">
   <h2>Local rent data, pulled for you</h2>
-  <p class="lead">What a voucher pays can change from one ZIP code to the next. CashCows pulls HUD's Small Area Fair Market Rents (SAFMRs), the ZIP-level figures local housing authorities use to set their payment standards, and matches them to each home's ZIP code and bedroom count.</p>
+  <p class="lead">What a voucher pays can change from one ZIP code to the next. CashCows matches each home to HUD's rent figure for its ZIP code and bedroom count. In cities we've checked, like Cleveland, it uses the housing authority's own payment standard instead.</p>
   <div class="cities">
-    <div><h3>Cleveland</h3><div class="zip" style="width:43.0%"><span>44103</span><span>$1,380</span></div><div class="zip" style="width:76.0%"><span>44113</span><span>$2,440</span></div></div>
+    <div><h3>Cleveland</h3><div class="zip" style="width:48.6%"><span>44103</span><span>$1,559</span></div><div class="zip" style="width:86.9%"><span>44113</span><span>$2,791</span></div></div>
     <div><h3>Atlanta</h3><div class="zip" style="width:48.6%"><span>30310</span><span>$1,560</span></div><div class="zip" style="width:82.6%"><span>30307</span><span>$2,650</span></div></div>
     <div><h3>Dallas</h3><div class="zip" style="width:51.1%"><span>75216</span><span>$1,640</span></div><div class="zip" style="width:100.0%"><span>75204</span><span>$3,210</span></div></div>
     <div><h3>Philadelphia</h3><div class="zip" style="width:56.1%"><span>19140</span><span>$1,800</span></div><div class="zip" style="width:96.6%"><span>19130</span><span>$3,100</span></div></div>
   </div>
-  <p class="fine">Three-bedroom SAFMRs, HUD fiscal year 2027. Each city shows two of its ZIP codes. A local housing authority can set its own payment standard above or below these.</p>
+  <p class="fine">Three-bedroom figures for two ZIP codes in each city. Cleveland: the housing authority's 2026 payment standards. The rest: HUD's fiscal year 2027 Small Area Fair Market Rents, which a local housing authority can go above or below.</p>
+  <p class="after"><a class="quiet" href="cleveland-section-8-payment-standards.html">See every Cleveland ZIP code</a></p>
 </div></section>
 
 <section class="band" id="rent"><div class="in">
@@ -319,17 +321,17 @@ footer a{margin-right:22px;display:inline-block;padding:10px 0}
   <p class="lead">A voucher has a ceiling: the payment standard minus a utility allowance. The market has its own limit. When both are known, CashCows runs the numbers on whichever is lower.</p>
   <div class="cases" id="cases">
     <div class="case"><h3>The market pays more</h3><p>A voucher won't reach the going rent, so the voucher sets your number.</p>
-      <div class="bar use" style="width:88.3%"><span>Voucher</span><span>$1,590</span></div>
-      <div class="bar" style="width:100.0%"><span>Market</span><span>$1,800</span></div>
-      <button type="button" data-price="115000" data-market="1800">Run a $115,000 example</button></div>
+      <div class="bar use" style="width:90.0%"><span>Voucher</span><span>$1,873</span></div>
+      <div class="bar" style="width:100.0%"><span>Market</span><span>$2,080</span></div>
+      <button type="button" data-price="145000" data-market="2080">Run a $145,000 example</button></div>
     <div class="case"><h3>The two agree</h3><p>The voucher covers about what the home would rent for anyway.</p>
-      <div class="bar" style="width:88.3%"><span>Voucher</span><span>$1,590</span></div>
-      <div class="bar use" style="width:86.7%"><span>Market</span><span>$1,560</span></div>
-      <button type="button" data-price="132500" data-market="1560">Run a $132,500 example</button></div>
+      <div class="bar" style="width:90.0%"><span>Voucher</span><span>$1,873</span></div>
+      <div class="bar use" style="width:88.5%"><span>Market</span><span>$1,840</span></div>
+      <button type="button" data-price="162500" data-market="1840">Run a $162,500 example</button></div>
     <div class="case"><h3>The voucher pays more</h3><p>The housing authority won't approve rent far above similar homes, so the market sets it.</p>
-      <div class="bar" style="width:88.3%"><span>Voucher</span><span>$1,590</span></div>
-      <div class="bar use" style="width:66.7%"><span>Market</span><span>$1,200</span></div>
-      <button type="button" data-price="95000" data-market="1200">Run a $95,000 example</button></div>
+      <div class="bar" style="width:90.0%"><span>Voucher</span><span>$1,873</span></div>
+      <div class="bar use" style="width:71.2%"><span>Market</span><span>$1,480</span></div>
+      <button type="button" data-price="125000" data-market="1480">Run a $125,000 example</button></div>
   </div>
 </div></section>
 
@@ -338,8 +340,8 @@ footer a{margin-right:22px;display:inline-block;padding:10px 0}
     <h2>Section 8 cashflow calculator</h2>
     <p class="lead">This is the same math the extension runs. On Zillow, the inputs are filled in from the listing.</p>
     <div class="ctl"><label for="zip">ZIP code</label><select id="zip"></select></div>
-    <div class="ctl"><label for="price">Price <output id="priceO" for="price"></output></label><input type="range" id="price" min="50000" max="300000" step="2500" value="120000"></div>
-    <div class="ctl"><label for="market">Market rent <output id="marketO" for="market"></output></label><input type="range" id="market" min="700" max="2600" step="5" value="1650"></div>
+    <div class="ctl"><label for="price">Price <output id="priceO" for="price"></output></label><input type="range" id="price" min="50000" max="300000" step="2500" value="150000"></div>
+    <div class="ctl"><label for="market">Market rent <output id="marketO" for="market"></output></label><input type="range" id="market" min="700" max="2600" step="5" value="1950"></div>
     <fieldset class="ctl"><legend>Bedrooms</legend><div class="beds" id="beds"></div></fieldset>
   </div>
   <div>
@@ -360,7 +362,7 @@ footer a{margin-right:22px;display:inline-block;padding:10px 0}
     <div><h3>What is a Section 8 payment standard?</h3><p>It's the most a housing authority will normally count toward rent and utilities for a home of a given size. It's based on HUD's Fair Market Rents, and in many metros it's set by ZIP code using Small Area Fair Market Rents. <a href="https://www.huduser.gov/portal/datasets/fmr.html">See HUD's rent data</a>.</p></div>
     <div><h3>How much rent can I charge a voucher tenant?</h3><p>As a starting estimate, take the payment standard and subtract the utilities the tenant pays. The housing authority also checks that the rent is reasonable next to similar homes nearby, so a high payment standard doesn't guarantee a high rent.</p></div>
     <div><h3>How is the cashflow worked out?</h3><p>CashCows starts with the lower of the two rents, then subtracts the mortgage, property tax, insurance, vacancy, maintenance and management. It assumes 25% down at 7.25% over 30 years.</p></div>
-    <div><h3>Which areas does it cover?</h3><p>It looks up HUD rent figures by ZIP code for metro areas across the country. If a ZIP code has no figure on file, CashCows leaves it blank instead of guessing.</p></div>
+    <div><h3>Which areas does it cover?</h3><p>It looks up HUD rent figures by ZIP code across the country, and uses the housing authority's own figures in cities we've checked. If a ZIP code has no figure on file, CashCows leaves it blank instead of guessing.</p></div>
   </div>
 </div></section>
 
@@ -383,9 +385,13 @@ const usd = n => "$" + Math.round(n).toLocaleString("en-US");
 const sign = n => (n < 0 ? "−" : "+") + usd(Math.abs(n));
 
 // Mirrors src/engine.js and src/data.js. Keep these in step when they change.
-const AREAS = {   // HUD FY2027 SAFMRs for 1-4 bedrooms, state average tax rate
-  "44106": ["Cleveland", [1180,1430,1830,1970], .0153],
-  "44103": ["Cleveland", [890,1080,1380,1490], .0153],
+// Payment standards for 1-4 bedrooms, state average tax rate, and LOCAL where
+// the figure is the housing authority's own (Cuyahoga MHA 2026, same numbers as
+// cleveland-section-8-payment-standards.html). The rest are HUD FY2027 SAFMRs.
+const LOCAL = "local", HUD = "HUD";
+const AREAS = {
+  "44106": ["Cleveland", [1356,1638,2113,2260], .0153, LOCAL],
+  "44103": ["Cleveland", [1005,1209,1559,1661], .0153, LOCAL],
   "30310": ["Atlanta", [1200,1310,1560,1880], .0083],
   "75216": ["Dallas", [1100,1300,1640,2080], .016],
   "38106": ["Memphis", [990,1080,1430,1640], .0056],
@@ -429,7 +435,7 @@ function draw() {
   $("why").textContent = x.gap === 0 ? "Voucher and market rent are the same."
     : x.gap < 0 ? `Market rent is ${usd(-x.gap)} above the voucher. Using the voucher rent.`
     : `Market rent is ${usd(x.gap)} below the voucher. Using the market rent.`;
-  $("rentL").innerHTML = [["Payment standard", usd(x.standard)], ["Voucher rent, after utilities", usd(x.ceiling)], ["Market rent", usd(market)], ["Rent used", usd(x.rent), "sum"]].map(row).join("");
+  $("rentL").innerHTML = [[`Payment standard (${AREAS[$("zip").value][3] || HUD})`, usd(x.standard)], ["Voucher rent, after utilities", usd(x.ceiling)], ["Market rent", usd(market)], ["Rent used", usd(x.rent), "sum"]].map(row).join("");
   $("expL").innerHTML = [["Mortgage (25% down, 7.25%)", "−" + usd(x.pi)], ["Taxes (estimated)", "−" + usd(x.taxes)], ["Insurance", "−" + usd(x.ins)], ["Vacancy and maintenance (15%)", "−" + usd(x.vm)], ["Management (10%)", "−" + usd(x.mgmt)]].map(row).join("");
 }
 $("try").addEventListener("input", draw);
@@ -441,9 +447,9 @@ const home = ([price, l, y, w], i, side) => {
   const cf = run(price, "44106", 3, 9999).cashflow, [wall, roof] = LOOKS[i % 4];
   return `<div class="home h${i + 1}" style="left:min(${l}%,calc(100% - var(--w)));${side}:${y};--w:${w || 92}px;--c:${color(cf)}"><div class="pill"><b class="p">$${Math.round(price / 1000)}K</b><b class="c">${sign(cf)}</b></div><svg viewBox="0 0 92 62"><path fill="${wall}" d="M12 28h68v34H12z"/><path fill="#14211a" opacity=".14" d="M58 28h22v34H58z"/><path fill="${roof}" d="M4 31L46 2l42 29z"/><path fill="${roof}" d="M40 42h13v20H40z"/><path fill="#8fd0ee" d="M20 38h12v11H20zM62 38h11v11H62z"/></svg></div>`;
 };
-$("homes").innerHTML = [[130000,5,"150px"],[165000,20,"196px"],[115000,35,"146px"]].map((h, i) => home(h, i, "bottom")).join("");
-const FIELD = [[125000,8,"3%",110],[145000,58,"6%",116],[95000,30,"15%",120],[170000,70,"20%",118],[110000,4,"27%",124],[139900,46,"32%",122],
-  [85000,68,"42%",128],[155000,14,"46%",126],[119900,42,"55%",130],[180000,70,"62%",128],[100000,6,"66%",134],[134900,38,"76%",132],[75000,66,"82%",138],[150000,8,"87%",136]];
+$("homes").innerHTML = [[161000,5,"150px"],[196000,20,"196px"],[146000,35,"146px"]].map((h, i) => home(h, i, "bottom")).join("");
+const FIELD = [[156000,8,"3%",110],[176000,58,"6%",116],[126000,30,"15%",120],[201000,70,"20%",118],[141000,4,"27%",124],[170900,46,"32%",122],
+  [116000,68,"42%",128],[186000,14,"46%",126],[150900,42,"55%",130],[211000,70,"62%",128],[131000,6,"66%",134],[165900,38,"76%",132],[106000,66,"82%",138],[181000,8,"87%",136]];
 $("field").innerHTML = FIELD.map((h, i) => home(h, i, "top")).join("");
 // Swap a price for its badge once the house passes 60% of the way down the screen.
 const fieldHomes = [...document.querySelectorAll("#field .home")];
